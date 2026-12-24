@@ -557,6 +557,7 @@ protected:
                                          double speed, const std::string &speed_marker, const std::string &description);
     std::string     wipe_conformal_path();
     Nonplanar::PressureAdvance conformal_pressure_advance() const;
+    bool            conformal_full_ends() const;
     std::string     surface_travel(const Vec3d &to, bool from_on_bead, bool to_on_bead, bool in_band, const std::string &comment,
                                    double clearance = -1., const Vec2d &via = Vec2d::Constant(std::numeric_limits<double>::quiet_NaN()));
     std::string     conformal_retract();

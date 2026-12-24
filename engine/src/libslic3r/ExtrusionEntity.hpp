@@ -447,6 +447,8 @@ public:
     int                patch_id = -1;
     int                shell    = -1;
     bool               preserve_points = false;
+    bool               overlap_start = false;
+    bool               overlap_end = false;
     Polyline3          entry_travel;
     std::vector<Vec3f> entry_tool_axis;
 

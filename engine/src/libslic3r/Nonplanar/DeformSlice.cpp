@@ -370,6 +370,7 @@ void overlap_cut(ExtrusionPathConformal &a, ExtrusionPathConformal &b)
     b.bead_height.insert(b.bead_height.begin(), tail.heights.rbegin(), tail.heights.rend());
     if (bw)
         b.bead_width.insert(b.bead_width.begin(), tail.widths.rbegin(), tail.widths.rend());
+    a.overlap_end = b.overlap_start = true;
 }
 
 void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = true, const ExPolygons *islands = nullptr)

@@ -779,6 +779,7 @@ void ExtrusionPathConformal::reverse()
     std::reverse(this->bead_height.begin(), this->bead_height.end());
     std::reverse(this->bead_width.begin(), this->bead_width.end());
     std::reverse(this->tool_axis.begin(), this->tool_axis.end());
+    std::swap(this->overlap_start, this->overlap_end);
 }
 
 void ExtrusionPathConformal::simplify(double tolerance)

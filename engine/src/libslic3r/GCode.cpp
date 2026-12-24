@@ -8784,7 +8784,9 @@ std::string GCode::extrude_conformal_patches(const Print &print, const std::vect
                     m_wipe.reset_path();
                     m_conformal_pa_tracker = std::make_unique<Nonplanar::PressureAdvanceTracker>(m_writer, this->conformal_pressure_advance(),
                                                                                                  order.front()->height);
-                    m_conformal_pa_tracker->set_along_road(m_config.gcode_flavor.value == gcfRepRapFirmware);
+                    m_conformal_pa_tracker->set_along_road(m_config.gcode_flavor.value == gcfRepRapFirmware ||
+                                                           (m_config.gcode_flavor.value == gcfKlipper &&
+                                                            m_config.nonplanar_mode.value != NonplanarMode::SmoothMorph));
                 }
                 for (size_t k = 0; k < passes; ++k) {
                     const bool  ironing = k == patch.shell_paths.size();
@@ -9051,6 +9053,7 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
         const ToolPose &start = m_conformal_points.front().pose;
         const Vec3d    &here  = m_writer.get_position();
         const bool      primed = r == 0 && m_conformal_primed;
+        const bool      ramps  = sub.overlap_start || !this->conformal_full_ends();
         m_conformal_primed     = false;
         if (rotary && r == 0 && m_last_pos_defined && (here - start.tip).norm() <= EPSILON &&
             m_writer.get_tool_axis().dot(start.axis) >= std::cos(5. * M_PI / 180.) && (m_writer.get_tool_axis() - start.axis).norm() > EPSILON)
@@ -9096,13 +9099,13 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
                 gcode += m_writer.travel_to_xy(start.tip.head<2>(), "move to conformal path");
                 gcode += m_writer.travel_to_z(start.tip.z(), "lower onto conformal path", true, this->conformal_max_speed_z());
             }
-            m_conformal_ramp = !primed && !m_conformal_scarf;
+            m_conformal_ramp = ramps && !primed && !m_conformal_scarf;
             if (m_conformal_pa_tracker && path.role() == erIroning)
                 m_conformal_pa_tracker->restore(gcode);
             else if (m_conformal_pa_tracker && !m_conformal_pa_tracker->along_road())
                 m_conformal_pa_tracker->update(mean_bead_height(m_conformal_points), gcode);
         }
-        if (!m_conformal_ramp && !m_conformal_scarf && m_writer.filament() != nullptr &&
+        if (ramps && !m_conformal_ramp && !m_conformal_scarf && m_writer.filament() != nullptr &&
             m_writer.get_extruder_retracted_length(int(m_writer.filament()->id())) > EPSILON)
             m_conformal_ramp = true;
         this->set_last_pos(sub.first_point());
@@ -9829,11 +9832,10 @@ void GCode::emit_conformal_moves(std::string &gcode, const ExtrusionPathConforma
     params.clearance = this->nozzle_clearance();
     params.nominal_speed = speed;
     params.speed_scale   = std::min(1., speed_scale);
-    const bool full_ends = m_config.nonplanar_mode.value == NonplanarMode::SmoothMorph && m_config.gcode_flavor.value == gcfKlipper &&
-                           this->conformal_pressure_advance().value > 0.;
-    params.ramp_length   = m_conformal_ramp && !full_ends ? StartRamp : 0.;
-    params.taper_length  = full_ends ? 0. : EndTaper;
-    params.coast_length  = full_ends ? 0. : EndCoast;
+    const bool full_end = !path.overlap_end && this->conformal_full_ends();
+    params.ramp_length   = m_conformal_ramp ? StartRamp : 0.;
+    params.taper_length  = full_end ? 0. : EndTaper;
+    params.coast_length  = full_end ? 0. : EndCoast;
     params.open_end      = m_conformal_open_end;
     params.scored        = m_conformal_scored;
     if (m_conformal_pa_tracker && m_conformal_pa_tracker->along_road() && path.role() != erIroning)
@@ -10424,6 +10426,12 @@ Nonplanar::PressureAdvance GCode::conformal_pressure_advance() const
     auto                       it = m_start_gcode_pa.find(id);
     Nonplanar::PressureAdvance pa = it != m_start_gcode_pa.end() && it->second.value >= 0. ? it->second : m_machine_start_pa;
     return pa.value > 0. ? pa : Nonplanar::PressureAdvance();
+}
+
+bool GCode::conformal_full_ends() const
+{
+    return m_config.nonplanar_mode.value == NonplanarMode::SmoothMorph && m_config.gcode_flavor.value == gcfKlipper &&
+           this->conformal_pressure_advance().value > 0.;
 }
 
 const Nonplanar::HeadEnvelope &GCode::nonplanar_head()
