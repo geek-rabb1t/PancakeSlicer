@@ -1509,9 +1509,9 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 if (edge_level[size_t(t)] > 0)
                     continue;
                 const Sample &st = all[size_t(t)];
-                auto near = [&](const std::pair<int, double> &m) { return m.first == st.path && std::abs(m.second - st.s) < scaled<double>(edge_band); };
+                auto is_near = [&](const std::pair<int, double> &m) { return m.first == st.path && std::abs(m.second - st.s) < scaled<double>(edge_band); };
                 const auto it = std::lower_bound(involved.begin(), involved.end(), std::make_pair(st.path, st.s));
-                if ((it != involved.end() && near(*it)) || (it != involved.begin() && near(*std::prev(it)))) {
+                if ((it != involved.end() && is_near(*it)) || (it != involved.begin() && is_near(*std::prev(it)))) {
                     edge_level[size_t(t)] = 1;
                     path_has_edge[size_t(st.path)] = 1;
                     marked = true;

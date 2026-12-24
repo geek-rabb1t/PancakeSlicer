@@ -30,6 +30,7 @@ public:
     double       level_spacing() const { return m_ds; }
     int          levels() const { return m_nk; }
     BoundingBoxf xy_bbox() const;
+    using LayerField::top_level;
     double       top_level() const { return (m_nk - 1) * m_ds; }
 
     int                       nx() const { return m_nx; }

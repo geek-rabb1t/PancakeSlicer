@@ -527,11 +527,11 @@ private:
 std::vector<float> distance_to(const std::vector<char> &from, int nx, int ny, double pitch)
 {
     const int          n_max = std::max(nx, ny);
-    const double       far   = 4. * double(n_max) * n_max;
+    const double       far_dist = 4. * double(n_max) * n_max;
     std::vector<double> d2(from.size()), f(static_cast<size_t>(n_max)), edge(static_cast<size_t>(n_max) + 1);
     std::vector<int>    site(static_cast<size_t>(n_max));
     for (size_t n = 0; n < from.size(); ++n)
-        d2[n] = from[n] ? 0. : far;
+        d2[n] = from[n] ? 0. : far_dist;
     auto pass = [&](size_t first, size_t stride, int count) {
         for (int i = 0; i < count; ++i)
             f[size_t(i)] = d2[first + size_t(i) * stride];

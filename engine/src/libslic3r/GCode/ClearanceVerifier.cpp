@@ -871,7 +871,7 @@ private:
         const Vec3d ab_lo = q.a.cwiseMin(q.b), ab_hi = q.a.cwiseMax(q.b);
         bool raised = true;
         auto raise = [&](uint32_t id) {
-            const auto &[bl, bh] = m_bounds[id];
+            const Vec3d &bl = m_bounds[id].first, &bh = m_bounds[id].second;
             const bool own_run = q.extruding && m_upright[id].run == q.run, same_layer = m_result.moves[m_upright[id].move].layer_id == q.layer;
             auto pass = [&](const PreparedBox &prepared) {
                 const Nonplanar::HeadBox &box = prepared.box;
