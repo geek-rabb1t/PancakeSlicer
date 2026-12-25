@@ -9053,7 +9053,8 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
         const ToolPose &start = m_conformal_points.front().pose;
         const Vec3d    &here  = m_writer.get_position();
         const bool      primed = r == 0 && m_conformal_primed;
-        const bool      ramps  = sub.overlap_start || !this->conformal_full_ends();
+        const bool      full_ends = this->conformal_full_ends();
+        const bool      ramps  = sub.overlap_start || !full_ends;
         m_conformal_primed     = false;
         if (rotary && r == 0 && m_last_pos_defined && (here - start.tip).norm() <= EPSILON &&
             m_writer.get_tool_axis().dot(start.axis) >= std::cos(5. * M_PI / 180.) && (m_writer.get_tool_axis() - start.axis).norm() > EPSILON)
@@ -9105,8 +9106,9 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
             else if (m_conformal_pa_tracker && !m_conformal_pa_tracker->along_road())
                 m_conformal_pa_tracker->update(mean_bead_height(m_conformal_points), gcode);
         }
-        if (ramps && !m_conformal_ramp && !m_conformal_scarf && m_writer.filament() != nullptr &&
-            m_writer.get_extruder_retracted_length(int(m_writer.filament()->id())) > EPSILON)
+        if (ramps && !m_conformal_ramp && !m_conformal_scarf &&
+            (full_ends || (m_writer.filament() != nullptr &&
+                           m_writer.get_extruder_retracted_length(int(m_writer.filament()->id())) > EPSILON)))
             m_conformal_ramp = true;
         this->set_last_pos(sub.first_point());
         m_need_change_layer_lift_z = false;
@@ -9832,10 +9834,10 @@ void GCode::emit_conformal_moves(std::string &gcode, const ExtrusionPathConforma
     params.clearance = this->nozzle_clearance();
     params.nominal_speed = speed;
     params.speed_scale   = std::min(1., speed_scale);
-    const bool full_end = !path.overlap_end && this->conformal_full_ends();
+    const bool full_ends = this->conformal_full_ends();
     params.ramp_length   = m_conformal_ramp ? StartRamp : 0.;
-    params.taper_length  = full_end ? 0. : EndTaper;
-    params.coast_length  = full_end ? 0. : EndCoast;
+    params.taper_length  = !full_ends ? EndTaper : path.overlap_end ? StartRamp : 0.;
+    params.coast_length  = full_ends ? 0. : EndCoast;
     params.open_end      = m_conformal_open_end;
     params.scored        = m_conformal_scored;
     if (m_conformal_pa_tracker && m_conformal_pa_tracker->along_road() && path.role() != erIroning)
