@@ -125,6 +125,7 @@ var failureTexts = map[string]failureText{
 	"camera_unavailable_check_camera":      {Text: "Camera unavailable—check your camera settings, access code, and LAN Liveview toggle on the printer."},
 	"checking_ams_too_frequently":          {Text: "Checking AMS too frequently—wait a few seconds and try again."},
 	"checking_cfs_too_frequently":          {Text: "Checked the CFS too recently. Wait a few seconds."},
+	"checking_qidi_box_too_frequently":     {Text: "Checked the QIDI Box too recently. Wait a few seconds."},
 	"controls_internal":                    {Text: "%s"},
 	"couldnt_compress_output_file":         {Text: "Couldn't compress the output file: %s"},
 	"couldnt_download_model_link":          {Text: "Oops! We couldn't download a model from that link. Make sure it's a public link and try again."},

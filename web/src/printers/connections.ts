@@ -25,6 +25,7 @@ export interface PrinterStatus {
   nozzle_temps?: (Temp & { id: number })[]; nozzle?: Temp; bed?: Temp; chamber?: Temp; nozzles?: NozzleStatus[]; fans?: Record<string, number>; trays?: Tray[]; at: string;
   controls?: { fans?: Record<string, { index: number; min: number; max: number; modern?: boolean }>; chamber?: { min: number; max: number } };
   cfs_connected?: boolean;
+  qidi_box_connected?: boolean;
   objects?: PrintObject[]; skipped_objects?: string[]; current_object?: string;
 }
 export interface PrinterConnections {

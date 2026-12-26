@@ -13,15 +13,19 @@ import { randomId } from '../random-id';
 import { beginStep, documentGeneration } from '../state/history';
 import { getState } from '../state/store';
 
-interface CFSSlot {
+interface SpoolSlot {
   box: number; slot: number; vendor: string; name: string; type: string; colour: string;
 }
 
-const label = (slot: CFSSlot) => `CFS ${slot.box}${'ABCD'[slot.slot - 1]}`;
-const indexOf = (slot: CFSSlot) => (slot.box - 1) * 4 + slot.slot - 1;
+const units = {
+  cfs: { name: 'CFS', path: 'cfs', label: (slot: SpoolSlot) => `CFS ${slot.box}${'ABCD'[slot.slot - 1]}` },
+  qidi: { name: 'QIDI Box', path: 'qidi-box', label: (slot: SpoolSlot) => `QIDI Box ${slot.box}-${slot.slot}` },
+};
+export type SpoolUnit = keyof typeof units;
+const indexOf = (slot: SpoolSlot) => (slot.box - 1) * 4 + slot.slot - 1;
 const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
-async function presetFor(slot: CFSSlot, entries: CatalogEntry[], variant: string) {
+async function presetFor(slot: SpoolSlot, entries: CatalogEntry[], variant: string) {
   const type = normalize(slot.type);
   if (!type) return undefined;
   const names = [slot.name, `${slot.vendor} ${slot.name}`].filter((name) => name.trim()).map(normalize);
@@ -34,14 +38,15 @@ async function presetFor(slot: CFSSlot, entries: CatalogEntry[], variant: string
   return undefined;
 }
 
-export async function syncCrealityFilaments(printer: string) {
+export async function syncSpoolFilaments(printer: string, unit: SpoolUnit) {
+  const { name: unitTitle, path, label } = units[unit], title = `Sync from ${unitTitle}`;
   const generation = documentGeneration();
   const current = () => generation === documentGeneration() && getState().printer === printer;
-  const response = await fetch(appUrl(`/api/printer-connections/${encodeURIComponent(printer)}/cfs`), { cache: 'no-store' });
+  const response = await fetch(appUrl(`/api/printer-connections/${encodeURIComponent(printer)}/${path}`), { cache: 'no-store' });
   if (!response.ok) throw await responseError(response);
-  const { slots } = await response.json() as { slots: CFSSlot[] };
+  const { slots } = await response.json() as { slots: SpoolSlot[] };
   if (!current()) return;
-  if (!slots.length) return messageDialog('Sync from CFS', 'No spools loaded in the CFS.');
+  if (!slots.length) return messageDialog(title, `No spools loaded in the ${unitTitle}.`);
 
   const { id: variant } = variantOf(getState(), printer);
   const { entries } = await catalogList('filaments');
@@ -52,8 +57,8 @@ export async function syncCrealityFilaments(printer: string) {
     const material = [slot.name || slot.type || 'Unknown material', slot.colour].filter(Boolean).join(' · ');
     return `${label(slot)} → Slot ${indexOf(slot) + 1} · ${material}\n${product ?? 'Skipped — no matching preset'}`;
   }).join('\n\n');
-  if (!usable.length) return messageDialog('Sync from CFS', summary);
-  const approved = await confirmDialog('Sync from CFS', `${summary}\n\nUpdates the filament and colour for each slot above.`, ['Import filaments', 'Cancel']);
+  if (!usable.length) return messageDialog(title, summary);
+  const approved = await confirmDialog(title, `${summary}\n\nUpdates the filament and colour for each slot above.`, ['Import filaments', 'Cancel']);
   if (!approved || !current()) return;
 
   const state = getState();
@@ -89,10 +94,10 @@ export async function syncCrealityFilaments(printer: string) {
   let end: (() => void) | undefined;
   try {
     await commitRecords([{ kind: 'printer', record: next }, ...added.map((filament) => ({ kind: 'filament' as const, record: filament }))], {
-      label: 'Sync from CFS',
+      label: title,
       apply: (st) => {
         if (!current()) return {};
-        end = beginStep('Sync from CFS');
+        end = beginStep(title);
         return inserted && record.mixes?.length ? remapAll(st, Array.from({ length: previous + record.mixes.length }, (_, i) => i + 1 + (i >= previous ? inserted : 0))) : {};
       },
     });

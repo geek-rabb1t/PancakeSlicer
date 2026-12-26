@@ -41,6 +41,7 @@ type printerCapabilities struct {
 	ams         bool
 	ifs         bool
 	cfs         bool
+	qidiBox     bool
 	skipObjects bool
 	limited     func(*PrinterConfig) bool
 }

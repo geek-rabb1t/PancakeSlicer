@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,7 +37,7 @@ func (w *crealityWS) requestCFS() error {
 	return w.sendJSON(map[string]any{"method": "get", "params": map[string]int{"boxsInfo": 1}})
 }
 
-type crealityCFSSlot struct {
+type spoolSlot struct {
 	Box    int    `json:"box"`
 	Slot   int    `json:"slot"`
 	Vendor string `json:"vendor"`
@@ -47,8 +46,8 @@ type crealityCFSSlot struct {
 	Colour string `json:"colour"`
 }
 
-func (c crealityCFS) loadedSlots() []crealityCFSSlot {
-	slots := []crealityCFSSlot{}
+func (c crealityCFS) loadedSlots() []spoolSlot {
+	slots := []spoolSlot{}
 	for _, box := range c.Boxes {
 		if !box.connected() {
 			continue
@@ -61,21 +60,16 @@ func (c crealityCFS) loadedSlots() []crealityCFSSlot {
 			if len(colour) == 7 {
 				colour = colour[1:]
 			}
-			if _, err := hex.DecodeString(colour); err == nil && len(colour) == 6 {
-				colour = "#" + strings.ToUpper(colour)
-			} else {
-				colour = ""
-			}
-			slots = append(slots, crealityCFSSlot{box.ID, *material.ID + 1, strings.TrimSpace(material.Vendor),
-				strings.TrimSpace(material.Name), strings.TrimSpace(material.Type), colour})
+			slots = append(slots, spoolSlot{box.ID, *material.ID + 1, strings.TrimSpace(material.Vendor),
+				strings.TrimSpace(material.Name), strings.TrimSpace(material.Type), hexColour(colour)})
 		}
 	}
-	slices.SortStableFunc(slots, func(a, b crealityCFSSlot) int { return (a.Box-b.Box)*4 + a.Slot - b.Slot })
+	slices.SortStableFunc(slots, func(a, b spoolSlot) int { return (a.Box-b.Box)*4 + a.Slot - b.Slot })
 	return slots
 }
 
-func readCrealityCFS(ctx context.Context, p *PrinterConfig) ([]crealityCFSSlot, error) {
-	failed := func(err error) ([]crealityCFSSlot, error) {
+func readCrealityCFS(ctx context.Context, p *PrinterConfig) ([]spoolSlot, error) {
+	failed := func(err error) ([]spoolSlot, error) {
 		if ctx.Err() != nil || os.IsTimeout(err) {
 			return nil, errors.New("Timed out waiting for CFS slots.")
 		}

@@ -15,7 +15,7 @@ import (
 type moonrakerDriver struct{ baseDriver }
 
 func (moonrakerDriver) capabilities() printerCapabilities {
-	return printerCapabilities{label: "Klipper (Moonraker)", hostType: "moonraker", output: "gcode", skipObjects: true}
+	return printerCapabilities{label: "Klipper (Moonraker)", hostType: "moonraker", output: "gcode", skipObjects: true, qidiBox: true}
 }
 
 func (moonrakerDriver) probe(ctx context.Context, p *PrinterConfig, u *url.URL) *url.URL {
