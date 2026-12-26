@@ -109,7 +109,7 @@ function SlotRows() {
   const syncSpools = async () => {
     if (!printer || !unit || syncing) return;
     setSyncing(true);
-    try { await (await import('../printers/creality-cfs')).syncSpoolFilaments(printer.id, unit); }
+    try { await (await import('../printers/spool-sync')).syncSpoolFilaments(printer.id, unit); }
     catch (error) { await messageDialog(`Sync from ${unitName}`, error instanceof Error ? error.message : String(error)); }
     finally { setSyncing(false); }
   };
