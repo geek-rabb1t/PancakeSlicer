@@ -5,6 +5,7 @@
 	"from": "system",
 	"setting_id": "j7rsk7qDSN6EAkX8",
 	"instantiation": "true",
+	"nonplanar_head": "qidi-plus4",
 	"nozzle_diameter": [
 		"0.6"
 	],

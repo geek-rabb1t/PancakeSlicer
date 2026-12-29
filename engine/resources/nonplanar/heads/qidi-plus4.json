@@ -1,0 +1,27 @@
+{
+  "schema": "orca.head_envelope.v1",
+  "id": "qidi-plus4",
+  "name": "QIDI Plus 4 stock toolhead",
+  "provenance": "QIDI Plus 4 (X-Plus 4) stock toolhead. Underside heights measured on a stock printer with a 3D printed step gauge (0.2 mm steps) with the nozzle tip on the bed: rear fan and left duct 4.2 mm, right-side inductive probe 3.0 mm. Other dimensions from the assembled toolhead in qidi-community/plus4-cad: nozzle tip flat radius 0.94 mm, silicone sock 2.7 mm above the tip, fan and duct 3.9 mm above the tip, 31.5 mm left, 33.0 mm right, 5.7 mm front and 66.5 mm rear, carriage 35 mm left/right, lower X rail hole bottom 32.4 mm above the tip. The probe footprint and the front cover (19 mm above the tip, 29 mm front) are not in that assembly and are approximate caliper and ruler measurements. All boxes are lowered and widened for safety. Measured with the 0.4 mm nozzle only; the 0.2, 0.6 and 0.8 mm profiles use the same model, untested. Nozzle-tip frame +X right, +Y rear, +Z up, mm. Not calibrated.",
+  "calibrated": false,
+  "nozzle": {
+    "tip_flat_radius": 0.95,
+    "allowance_radius": 3.0,
+    "allowance_height": 1.0
+  },
+  "margin": 0.3,
+  "lateral_margin": 0.3,
+  "boxes": [
+    {"name": "nozzle_0", "min": [-1.2, -1.2, 0], "max": [1.2, 1.2, 0.25], "nozzle": true},
+    {"name": "nozzle_1", "min": [-1.45, -1.45, 0.25], "max": [1.45, 1.45, 0.5], "nozzle": true},
+    {"name": "nozzle_2", "min": [-1.95, -1.95, 0.5], "max": [1.95, 1.95, 1], "nozzle": true},
+    {"name": "nozzle_3", "min": [-2.45, -2.45, 1], "max": [2.45, 2.45, 1.5], "nozzle": true},
+    {"name": "nozzle_4", "min": [-2.8, -2.8, 1.5], "max": [2.8, 2.8, 60], "nozzle": true},
+    {"name": "hotend", "min": [-8.5, -8.5, 2.3], "max": [8.5, 8.5, 60]},
+    {"name": "probe", "min": [15.5, -7.5, 2.6], "max": [32.5, 9.5, 60]},
+    {"name": "fan_duct", "min": [-33.5, -7.5, 3.5], "max": [34, 68, 125]},
+    {"name": "carriage", "min": [-37, -31, 18], "max": [37, 68, 125]},
+    {"name": "cutter", "min": [37, -31, 72], "max": [47, 68, 125]},
+    {"name": "x_gantry", "min": [0, -31, 30], "max": [0, 68, 125], "infinite_x": true}
+  ]
+}

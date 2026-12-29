@@ -5,6 +5,7 @@
 	"from": "system",
 	"setting_id": "74ARpc1l6Vh7OYij",
 	"instantiation": "true",
+	"nonplanar_head": "qidi-plus4",
 	"printer_model": "Qidi X-Plus 4",
 	"gcode_flavor": "klipper",
 	"default_print_profile": "0.20mm Standard @Qidi XPlus4",
