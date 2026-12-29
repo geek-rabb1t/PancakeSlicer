@@ -13,6 +13,7 @@
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/ExPolygon.hpp"
 #include "libslic3r/Geometry.hpp"
+#include "libslic3r/Layer.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/Polygon.hpp"
@@ -463,6 +464,50 @@ struct MorphPatch
     bool followed = false;
 };
 
+struct FollowedTop
+{
+    double             level = 0., pitch = 1.;
+    Vec2d              origin { Vec2d::Zero() };
+    int                nx = 0, ny = 0;
+    std::vector<float> top, away;
+
+    explicit FollowedTop(const MorphPatch &patch) : level(patch.level), pitch(patch.top.pitch())
+    {
+        const HeightField &T = patch.top;
+        int x0 = T.nx(), y0 = T.ny(), x1 = -1, y1 = -1;
+        for (int y = 0; y < T.ny(); ++y)
+            for (int x = 0; x < T.nx(); ++x)
+                if (patch.away[size_t(y) * T.nx() + x] <= 3. * pitch) {
+                    x0 = std::min(x0, x), x1 = std::max(x1, x);
+                    y0 = std::min(y0, y), y1 = std::max(y1, y);
+                }
+        if (x1 < x0)
+            return;
+        origin = T.node(x0, y0);
+        nx     = x1 - x0 + 1;
+        ny     = y1 - y0 + 1;
+        top.reserve(size_t(nx) * ny);
+        away.reserve(size_t(nx) * ny);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                top.push_back(T.at(x, y));
+                away.push_back(patch.away[size_t(y) * T.nx() + x]);
+            }
+    }
+
+    std::optional<double> height(const Vec2d &p) const
+    {
+        const Vec2d u = (p - origin) / pitch;
+        if (nx < 2 || ny < 2 || u.x() < 0. || u.y() < 0. || u.x() > nx - 1 || u.y() > ny - 1 ||
+            away[size_t(std::lround(u.y())) * nx + size_t(std::lround(u.x()))] > 1.5 * pitch)
+            return std::nullopt;
+        const int    x = std::min(int(u.x()), nx - 2), y = std::min(int(u.y()), ny - 2);
+        const double s = u.x() - x, t = u.y() - y;
+        const size_t n = size_t(y) * nx + x;
+        return (1. - t) * ((1. - s) * top[n] + s * top[n + 1]) + t * ((1. - s) * top[n + nx] + s * top[n + nx + 1]);
+    }
+};
+
 class SmoothMorphField final : public LayerField
 {
 public:
@@ -485,7 +530,13 @@ public:
     bool   whole_levels() const override { return m_whole_levels; }
     bool   level_per_layer() const override { return m_level_per_layer; }
     void   print_level_per_layer() { m_level_per_layer = true; }
-    void   keep_tops(std::vector<MorphPatch> tops, double height) { m_tops = std::move(tops); m_height = height; }
+    void   keep_tops(const std::vector<MorphPatch> &tops, double height)
+    {
+        m_height = height;
+        for (const MorphPatch &top : tops)
+            if (top.followed)
+                m_tops.emplace_back(top);
+    }
     std::optional<double> top_level(const Vec3d &p, double facing) const override
     {
         if (p.z() <= m_base || facing < 1. / std::sqrt(1. + m_slope * m_slope) - 1e-4)
@@ -493,14 +544,11 @@ public:
         const double          level = this->phi(p);
         std::optional<double> out;
         double                nearest = 2. * m_height;
-        for (const MorphPatch &top : m_tops) {
-            if (!top.followed || std::abs(top.level - level) >= nearest)
+        for (const FollowedTop &top : m_tops) {
+            if (std::abs(top.level - level) >= nearest)
                 continue;
-            const HeightField &T = top.top;
-            const Vec2d        q = (p.head<2>() - T.node(0, 0)) / T.pitch();
-            const int          x = std::clamp(int(std::lround(q.x())), 0, T.nx() - 1), y = std::clamp(int(std::lround(q.y())), 0, T.ny() - 1);
-            const size_t       n = size_t(y) * T.nx() + x;
-            if (top.away[n] > 1.5 * T.pitch() || std::abs(double(T.data()[n]) - p.z()) > T.pitch() * m_slope + 0.5 * m_height)
+            const std::optional<double> surface = top.height(p.head<2>());
+            if (!surface || std::abs(*surface - p.z()) > 0.5 * m_height)
                 continue;
             nearest = std::abs(top.level - level);
             out     = top.level;
@@ -512,7 +560,7 @@ private:
     double m_base, m_offset, m_slope;
     bool   m_whole_levels;
     bool   m_level_per_layer = false;
-    std::vector<MorphPatch> m_tops;
+    std::vector<FollowedTop> m_tops;
     double m_height = 0.;
 };
 
@@ -887,18 +935,8 @@ HeightField top_of_grid(const indexed_triangle_set &mesh, const HeightField &gri
 
 HeightField support_tops(const PrintObject &object, const indexed_triangle_set &mesh, const HeightField &grid, const SourceParams &P)
 {
-    const PrintObjectConfig &cfg = object.config();
-    std::vector<char>        wanted(grid.data().size(), 1);
-    if (!is_auto(cfg.support_type.value) && cfg.enforce_support_layers.value == 0) {
-        std::vector<Polygons> enforcers = object.slice_support_enforcers();
-        object.project_and_append_custom_facets(false, EnforcerBlockerType::ENFORCER, enforcers);
-        Polygons all;
-        for (const Polygons &layer : enforcers)
-            polygons_append(all, layer);
-        const Mask in = rasterize(union_ex(all), grid);
-        for (size_t n = 0; n < wanted.size(); ++n)
-            wanted[n] = in[n] != 0;
-    }
+    const PrintObjectConfig &cfg       = object.config();
+    const bool               automatic = is_auto(cfg.support_type.value);
     double highest = 0.;
     for (const stl_vertex &v : mesh.vertices)
         highest = std::max(highest, double(v.z()));
@@ -910,7 +948,7 @@ HeightField support_tops(const PrintObject &object, const indexed_triangle_set &
             for (int x = 0; x < grid.nx(); ++x) {
                 const size_t n  = size_t(y) * grid.nx() + x;
                 tops.data()[n]  = HeightField::NoData;
-                if (!wanted[n])
+                if (!automatic)
                     continue;
                 const Vec2d xy = grid.node(x, y) + Vec2d(1e-5, 0.618e-5);
                 for (const auto &hit : rays.query_ray_hits(Vec3d(xy.x(), xy.y(), highest + 1.), -Vec3d::UnitZ()))
@@ -920,6 +958,25 @@ HeightField support_tops(const PrintObject &object, const indexed_triangle_set &
                     }
             }
     });
+    std::vector<Polygons> enforcers = object.slice_support_enforcers();
+    object.project_and_append_custom_facets(false, EnforcerBlockerType::ENFORCER, enforcers);
+    const auto layers = object.layers();
+    for (size_t i = 1; i < layers.size(); ++i) {
+        const bool whole = int(i) < cfg.enforce_support_layers.value;
+        if (!whole && (i >= enforcers.size() || enforcers[i].empty()))
+            continue;
+        const double z = layers[i]->print_z - layers[i]->height;
+        if (z <= P.z0)
+            continue;
+        const ExPolygons forced = diff_ex(whole ? layers[i]->lslices : intersection_ex(layers[i]->lslices, enforcers[i]),
+                                          offset_ex(layers[i - 1]->lslices, float(scale_(0.02))));
+        if (forced.empty())
+            continue;
+        const Mask in = rasterize(offset_ex(forced, float(scale_(0.75 * grid.pitch()))), grid);
+        for (size_t n = 0; n < in.size(); ++n)
+            if (in[n] && !(tops.data()[n] >= z))
+                tops.data()[n] = float(z);
+    }
     const int   r   = int(std::ceil((1.5 + std::max(0., cfg.support_expansion.value)) / grid.pitch()));
     HeightField out = tops;
     for (int y = 0; y < grid.ny(); ++y)
@@ -1092,7 +1149,7 @@ std::unique_ptr<SmoothMorphField> morph_field(const PrintObject &object, const i
         }
     }
     auto out = std::make_unique<SmoothMorphField>(std::move(field), P.z0, offset, cap, whole_levels);
-    out->keep_tops(std::move(patches), P.h);
+    out->keep_tops(patches, P.h);
     return out;
 }
 
@@ -1110,22 +1167,24 @@ std::unique_ptr<LayerField> build_smooth_morph(const PrintObject &object, std::s
     const double inflation = 0.6 * P.nozzle + 0.25 + 0.3 + 0.5 * pitch;
     double cap = P.cap;
     const bool shared_plate = object.print()->objects().size() > 1 || object.instances().size() > 1;
-    if (!shared_plate) {
-        const std::optional<SupportLevels> support = support_levels(object, mesh, grid, P);
-        auto field = morph_field(object, mesh, grid, P, head, inflation, cap, false, support ? &*support : nullptr, limit);
+    cap = banded_slope_cap(head, inflation, cap);
+    const std::optional<SupportLevels> support = shared_plate ? std::nullopt : support_levels(object, mesh, grid, P);
+    if (!shared_plate && (!object.has_support() || support)) {
+        auto field = morph_field(object, mesh, grid, P, head, inflation, P.cap, false, support ? &*support : nullptr, limit);
         if (!object.has_support())
             return field;
         const LevelHeight height = [&](size_t n, double level) { return field->z_at(grid.node(int(n % grid.nx()), int(n / grid.nx())), level); };
         const bool   grained = object.config().nonplanar_grain.value != NonplanarGrain::Off;
         const double slack   = grained ? 0. : 0.5 * P.h;
-        if (support && field->whole_levels() && levels_clear_support(*support, grid, P, head, height, [slack](size_t, double) { return slack; }, !grained)) {
+        if (field->whole_levels() && levels_clear_support(*support, grid, P, head, height, [slack](size_t, double) { return slack; }, !grained)) {
             field->print_level_per_layer();
             return field;
         }
+        if (!grained && cap >= P.cap - 1e-9)
+            return field;
     }
     if (limit != nullptr)
         limit->clear();
-    cap = banded_slope_cap(head, inflation, cap);
     if (limit != nullptr && cap < P.cap - 1e-9) {
         std::ostringstream why;
         why << std::fixed << std::setprecision(1) << "Smooth morph capped tops at " << Geometry::rad2deg(std::atan(cap))

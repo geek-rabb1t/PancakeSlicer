@@ -1318,7 +1318,7 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
                          object.has_support() || shared_plate || planar_beside ? std::max(0.5 * h, head_band_height(head) - overlap) :
                          morph && field->whole_levels()                        ? Inf :
                                                                                  deform_band_height(body, slope, inflation);
-    double       cap   = multi_material_patch_height(object, head, ocfg.nonplanar_max_patch_height.value);
+    double       cap   = per_layer ? Inf : multi_material_patch_height(object, head, ocfg.nonplanar_max_patch_height.value);
     cap                = cap > 0. ? std::min(cap, reach) : reach;
     tolerance = std::min(0.5 * cap, 0.45 * report.rho_min * h);
     pitch     = cap - tolerance;
