@@ -12,6 +12,7 @@ import { SlotChip } from './SlotChip';
 import { Skeleton } from './Skeleton';
 import { printerModel } from '../printers/capabilities';
 import { Check } from './Check';
+import { Dropdown } from './Dropdown';
 import { confirmDialog } from './Ask';
 import { Modal, ModalBody, ModalFooter, ModalTitle } from './Modal';
 import { download, exportFilename, outputKind } from '../actions';
@@ -24,7 +25,7 @@ import { ConnectionEditor } from '../printers/ConnectionEditor';
 import { slotOf } from '../printers/slots';
 import { setupOf } from '../printers/device-slots';
 import { DeviceCamera } from '../printers/DeviceCamera';
-import { connectionOf, connectionOutput, controlDevice, KIND_LABEL, presenceStatus, readTrays, type Tray } from '../printers/connections';
+import { connectionOf, connectionOutput, controlDevice, KIND_LABEL, presenceStatus, readQidiSendPlan, readTrays, type QidiSendPlan, type Tray } from '../printers/connections';
 import { printerCapabilities } from '../printers/capabilities';
 import { noticeSend, openDevice, sendOutcome } from '../printers/sendOutcome';
 import { FilamentMap, PrinterTargets, TargetSkeleton } from '../printers/PrintTargets';
@@ -41,6 +42,7 @@ const savedOptions = () => preferenceJson<Record<string, Record<string, boolean>
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const errorText = (e: unknown) => sentence(e instanceof Error ? e.message : String(e));
+const qidiSlotNumber = (slot: QidiSendPlan['slots'][number]) => (slot.box - 1) * 4 + slot.slot;
 const setupName = (id: string) => profileInfo(getState(), 'machine', id).name || id;
 function useFilamentLines(products: string[]) {
   const [, bump] = useReducer((x: number) => x + 1, 0), key = products.join('\n');
@@ -145,6 +147,38 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
   const [flowCali, setFlowCali] = useState(saved.flowCali ?? false);
   const [vibration, setVibration] = useState(saved.vibration ?? true);
   const [timelapse, setTimelapse] = useState(saved.timelapse ?? false);
+  const qidi = kind === 'moonraker' && status?.online === true && status.qidi_printer === true;
+  const [qidiPlan, setQidiPlan] = useState<QidiSendPlan | null>(null);
+  const [qidiError, setQidiError] = useState('');
+  const [useQidiBox, setUseQidiBox] = useState(false);
+  const [qidiSlots, setQidiSlots] = useState<Record<number, number>>({});
+  useEffect(() => {
+    setQidiPlan(null); setQidiError(''); setQidiSlots({}); setUseQidiBox(false);
+    if (!qidi || !jobId || !jobReady || !fits) return;
+    let live = true;
+    readQidiSendPlan(jobId, printer).then((next) => {
+      if (!live) return;
+      const used = next.filaments ?? [], loaded = new Set(next.slots.map(qidiSlotNumber));
+      const external = used.length === 1 && !!next.external && used[0].tool + 1 === qidiSlotNumber(next.external);
+      setQidiSlots(Object.fromEntries(used.filter(({ tool }) => loaded.has(tool + 1)).map(({ tool }) => [tool, tool + 1])));
+      setUseQidiBox(next.connected && next.slots.length > 0 && !external);
+      setQidiPlan(next);
+    }, (e) => { if (live) setQidiError(errorText(e)); });
+    return () => { live = false; };
+  }, [qidi, jobId, jobReady, fits, printer]);
+  const qidiRows = (qidiPlan?.filaments ?? []).map((f) => ({ ...f, pick: useQidiBox ? qidiSlots[f.tool] : 0, slot: qidiPlan!.slots.find((slot) => qidiSlotNumber(slot) === qidiSlots[f.tool]) }));
+  const qidiBlocks = qidiRows.filter((row) => row.pick === undefined).map((row) => `Choose a QIDI Box slot for filament ${row.tool + 1}.`);
+  const qidiWarningsFor = ({ external, loaded }: QidiSendPlan) => {
+    if (useQidiBox) return qidiRows.filter((row) => row.slot && row.slot.type.toLowerCase() !== row.type.toLowerCase())
+      .map((row) => `Filament ${row.tool + 1}: slot ${row.pick} has ${row.slot!.type || 'an unknown material'}, the print expects ${row.type || 'another material'}.`);
+    const other = external && qidiRows.find((row) => row.type.toLowerCase() !== external.type.toLowerCase());
+    return [
+      ...(loaded === false ? ['No filament is loaded. Load the external spool on the printer before printing.'] : []),
+      ...(qidiRows.length > 1 ? [`This print uses ${qidiRows.length} filaments. Without the QIDI Box, all of it prints from the external spool.`] : []),
+      ...(other ? [`The external spool is set to ${external.type}, the print expects ${other.type || 'another material'}.`] : []),
+    ];
+  };
+  const qidiWarnings = qidiPlan ? qidiWarningsFor(qidiPlan) : [];
   const products = useStore((s) => slotFilaments(s).map((id) => profileInfo(s, 'filament', id).product ?? '').join('\n')).split('\n');
   const lines = useFilamentLines(products), variant = useStore((s) => variantOf(s, printer).id);
   const filamentKey = useStore((s) => JSON.stringify(slotFilaments(s).map((key, i) => {
@@ -192,18 +226,25 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
   const grams: number[] = [];
   for (const f of readStatistics(sent.status?.record?.statistics)?.per_extruder ?? []) grams[f.extruder_id] = f.used_filament_g;
   const warnings = [...problems.filter((p) => !p.block).map((p) => p.text),
-    ...(bambu && record ? [...preprintWarnings(record, machineConfig, status, listed.map(({ f }) => f)), ...spoolWarnings(shown, trays ?? [], grams), ...materials.filter((row) => !row.blocked).map((row) => row.message)] : [])];
+    ...(bambu && record ? [...preprintWarnings(record, machineConfig, status, listed.map(({ f }) => f)), ...spoolWarnings(shown, trays ?? [], grams), ...materials.filter((row) => !row.blocked).map((row) => row.message)] : []), ...qidiWarnings];
   const materialBlocks = [...problems.filter((p) => p.block).map((p) => p.text), ...materials.filter((row) => row.blocked).map((row) => row.message)];
   const details = useStore((s) => s.job.state === 'done' && !s.job.stale ? detailTexts(s.job.warnings?.filter((w) => !stockSetting(s, w)), s.objects.map((o) => o.name)).join('\n') : '').split('\n').filter(Boolean), [showDetails, setShowDetails] = useState(false);
   const risks = useStore((s) => s.job.state === 'done' && !s.job.stale ? riskTexts(s.job.warnings?.filter((w) => !stockSetting(s, w)), s.objects.map((o) => o.name)).join('\n') : '').split('\n').filter(Boolean);
   const ifsSlots = match && match.slots.length && match.slots.every((slot) => slot.matched && slot.tray) ? Object.fromEntries(match.slots.map((slot) => [slot.filament - 1, Number(slot.tray!.key)])) : {};
   const printOptions = flashforge ? { bed_leveling: leveling, ...(ad5x ? { flashforge_ifs: useIFS } : {}) } : elegoo ? { bed_leveling: leveling, timelapse }
-    : bambu ? { bed_leveling: leveling, flow_cali: flowCali, vibration_cali: vibration, timelapse: capabilities.timelapse && timelapse } : {};
+    : bambu ? { bed_leveling: leveling, flow_cali: flowCali, vibration_cali: vibration, timelapse: capabilities.timelapse && timelapse } : qidi && qidiRows.length && !qidiBlocks.length ? { qidi_slots: Object.fromEntries(qidiRows.map((row) => [row.tool, row.pick])) } : {};
   const queue = useQueue(jobId ?? null, close);
   const send = async (start: boolean) => {
     if (!jobId) return;
-    if (start && warnings.length && !await confirmDialog('Check printer setup', warnings.join('\n'), ['Print anyway', 'Cancel'])) return;
-    const options = { ...printOptions, ...(ad5x && start ? { ifs_slots: useIFS ? ifsSlots : {} } : {}),
+    let checks = warnings;
+    if (start && qidi) {
+      try {
+        const next = await readQidiSendPlan(jobId, printer);
+        setQidiPlan(next); checks = [...warnings.filter((text) => !qidiWarnings.includes(text)), ...qidiWarningsFor(next)];
+      } catch (e) { setQidiError(errorText(e)); }
+    }
+    if (start && checks.length && !await confirmDialog('Check printer setup', checks.join('\n'), ['Print anyway', 'Cancel'])) return;
+    const options = { ...(qidi && !start ? {} : printOptions), ...(ad5x && start ? { ifs_slots: useIFS ? ifsSlots : {} } : {}),
       ...(bambu && start && match ? { trays: Object.fromEntries(match.slots.flatMap((slot) => slot.tray ? [[slot.filament, slot.tray.key]] : [])), override: mismatched.flatMap((slot) => slot.slot ?? []) } : {}) };
     savePreferences({ [OPTIONS_KEY]: { ...savedOptions(), [printer]: { leveling, flowCali, vibration, timelapse, useIFS } } });
     await printerSend.submit(printer, jobId, { start, filename: exportFilename(), ...options });
@@ -227,7 +268,7 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
     : !nozzleMap ? { error: true, text: "This slice doesn't say which nozzle each filament uses. Slice again." }
     : unmappedNozzle?.length ? { error: true, text: `Filament ${unmappedNozzle.join(', ')} ${unmappedNozzle.length > 1 ? "aren't" : "isn't"} assigned to a nozzle in this slice. Slice again.` } : null;
   const needsNozzleMap = !!nozzleNote;
-  const needsMap = needsNozzleMap || bambu && !mapped;
+  const needsMap = needsNozzleMap || bambu && !mapped || qidi && (!qidiPlan?.filaments?.length || qidiBlocks.length > 0);
   const facts = [`Plate ${plateIndex}`, ...(jobReady && stats.timeS ? [spacedTime(stats.timeS)] : []), ...(jobReady && stats.grams ? [`${stats.grams.toFixed(1)} g`] : [])].join(SEP);
   const file = <p className="send-file" title={exportFilename()}><span>{exportFilename()}</span><span>{facts}</span></p>;
 
@@ -286,6 +327,23 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
         <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Bed leveling</label>
         {ad5x && <label className="modal-check"><Check checked={useIFS} disabled={busy} onCheckedChange={setUseIFS} />Use IFS</label>}
       </div>}
+      {qidi && fits && !blocked && <section className="send-section" aria-label="QIDI Box">
+        {qidiPlan ? <>
+          <label className="modal-check"><Check checked={useQidiBox} disabled={busy || !qidiPlan.connected || !qidiPlan.slots.length} onCheckedChange={setUseQidiBox} />Use QIDI Box</label>
+          {!qidiPlan.connected ? <p className="send-note">No QIDI Box connected.</p> : !qidiPlan.slots.length && <p className="send-note">The QIDI Box is empty.</p>}
+          <ul className="send-filaments">{qidiRows.map((row) => <li key={row.tool}>
+            <SlotChip n={row.tool + 1} colour={row.colour} /><span className="send-filament-name">{filaments[row.tool]?.name || row.type}</span>
+            {useQidiBox ? <>
+              {row.slot && <span className="ams-swatch" style={{ background: row.slot.colour }} aria-hidden />}
+              <Dropdown className="combo" aria-label={`QIDI Box slot for filament ${row.tool + 1}`} disabled={busy} value={row.pick}
+                onValueChange={(value) => setQidiSlots((slots) => ({ ...slots, [row.tool]: Number(value) }))}
+                options={qidiPlan.slots.map((slot) => ({ value: qidiSlotNumber(slot), label: `Slot ${qidiSlotNumber(slot)} · ${slot.name || slot.type}` }))} />
+            </> : <><span className="send-arrow" aria-hidden>→</span>{qidiPlan.external && <span className="ams-swatch" style={{ background: qidiPlan.external.colour }} aria-hidden />}External spool{qidiPlan.external && ` · ${qidiPlan.external.name || qidiPlan.external.type}`}</>}
+          </li>)}</ul>
+        </> : qidiError ? <p className="warning-text">{qidiError}</p> : <p className="send-note" role="status">Reading filaments from the printer…</p>}
+        {qidiBlocks.map((line) => <p key={line} className="warning-text">{line}</p>)}
+        {qidiPlan?.connected && <p className="send-note">Upload only doesn't send this choice. Make it on the printer when you start the print.</p>}
+      </section>}
       {elegoo && fits && <div className="send-options" role="group" aria-label="Print options">
         <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Bed leveling</label>
         <label className="modal-check"><Check checked={timelapse} disabled={busy} onCheckedChange={setTimelapse} />Timelapse</label>
@@ -295,7 +353,7 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
           : matchError || amsError ? <p className="warning-text">{`Oops! Couldn't read your printer's slots: ${matchError || amsError}`}</p>
           : <ul className="print-map" role="status" aria-busy="true" aria-label="Checking your printer's slots…">{listed.map(({ f, i }) => <li key={i}><SlotChip n={i + 1} colour={f.color} /><span className="send-filament-name">{f.name || f.type}</span><span/><Skeleton width={96} height={12}/></li>)}</ul>}
       </section>}
-      {match && !mapped && !bambu && fits && !blockedMatch(match) && match.slots.length > 0 && <p className="send-note">Load {materialText(match.slots)} on {match.name}.</p>}
+      {match && !mapped && !bambu && !qidi && fits && !blockedMatch(match) && match.slots.length > 0 && <p className="send-note">Load {materialText(match.slots)} on {match.name}.</p>}
       {materialBlocks.map((text) => <div key={text} className="warning-text" role="alert">{text}</div>)}
       {warnings.map((warning) => <div key={warning} className="warning-text">{warning}</div>)}
       {running && <p className="send-note" role="status">{match?.name ?? connection.name} is {status!.state === 'paused' ? 'paused mid-print' : 'printing'}. Add this print to the queue, or use Upload only right now.</p>}
@@ -307,7 +365,7 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
       {kind === 'bambu-connect' ? (window.orcaDesktop?.bambuConnect
         ? <button type="button" className="btn-primary" disabled={!!blocked || !!working} onClick={() => void handOff()}>Open in Bambu Connect</button>
         : <button type="button" className="btn-primary" disabled={!!blocked} onClick={() => void download('gcode.3mf')}>Download .gcode.3mf</button>) : <>
-        <button type="button" className="btn" disabled={busy || queue.busy || !!blocked || !match || !canQueue(match)} onClick={() => void queue.add(printer, setupName(printer), printOptions)}>Add to queue</button>
+        <button type="button" className="btn" disabled={busy || queue.busy || !!blocked || !match || !canQueue(match) || qidi && needsMap} onClick={() => void queue.add(printer, setupName(printer), printOptions)}>Add to queue</button>
         <button type="button" className="btn" disabled={busy || !!blocked} onClick={() => void send(false)}>Upload only</button>
         <button type="button" className="btn-primary" disabled={busy || !!blocked || needsMap || running || !!materialBlocks.length} onClick={() => void send(true)}>Print</button>
       </>}

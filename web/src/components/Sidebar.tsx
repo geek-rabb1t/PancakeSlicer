@@ -107,9 +107,9 @@ function SlotRows() {
   const unit = useStore(s => {
     const status = s.printerConnections.status[s.printer];
     if (!s.printerConnections.live || !status?.online) return null;
-    return cfsSlots > 0 ? 'cfs' : status.qidi_box_connected ? 'qidi' : null;
+    return cfsSlots > 0 ? 'cfs' : status.qidi_box_connected ? 'qidi' : status.qidi_printer ? 'qidiSpool' : null;
   });
-  const unitName = unit === 'qidi' ? 'QIDI Box' : 'CFS';
+  const unitName = unit === 'qidi' ? 'QIDI Box' : unit === 'qidiSpool' ? 'external spool' : 'CFS';
   const [syncing, setSyncing] = useState(false);
   const syncSpools = async () => {
     if (!printer || !unit || syncing) return;

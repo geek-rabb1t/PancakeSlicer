@@ -13,13 +13,14 @@ import { randomId } from '../random-id';
 import { beginStep, documentGeneration } from '../state/history';
 import { getState } from '../state/store';
 
-interface SpoolSlot {
-  box: number; slot: number; vendor: string; name: string; type: string; colour: string;
+export interface SpoolSlot {
+  box: number; slot: number; vendor: string; name: string; type: string; colour: string; external?: boolean;
 }
 
 const units = {
   cfs: { name: 'CFS', path: 'cfs', label: (slot: SpoolSlot) => `CFS ${slot.box}${'ABCD'[slot.slot - 1]}` },
-  qidi: { name: 'QIDI Box', path: 'qidi-box', label: (slot: SpoolSlot) => `QIDI Box ${slot.box}-${slot.slot}` },
+  qidi: { name: 'QIDI Box', path: 'qidi-box', label: (slot: SpoolSlot) => slot.external ? 'External spool' : `QIDI Box ${slot.box}-${slot.slot}` },
+  qidiSpool: { name: 'external spool', path: 'qidi-box', label: () => 'External spool' },
 };
 export type SpoolUnit = keyof typeof units;
 const indexOf = (slot: SpoolSlot) => (slot.box - 1) * 4 + slot.slot - 1;
@@ -49,7 +50,8 @@ export async function syncSpoolFilaments(printer: string, unit: SpoolUnit) {
   const current = () => generation === documentGeneration() && getState().printer === printer;
   const response = await fetch(appUrl(`/api/printer-connections/${encodeURIComponent(printer)}/${path}`), { cache: 'no-store' });
   if (!response.ok) throw await responseError(response);
-  const { slots } = await response.json() as { slots: SpoolSlot[] };
+  const read = await response.json() as { slots: SpoolSlot[]; external?: SpoolSlot };
+  const slots = read.external ? [...read.slots, { ...read.external, external: true }] : read.slots;
   if (!current()) return;
   if (!slots.length) return messageDialog(title, `No spools loaded in the ${unitTitle}.`);
 

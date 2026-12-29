@@ -1,3 +1,4 @@
+import type { SpoolSlot } from './spool-sync';
 import { appUrl } from '../app-url';
 import { bootConnections } from '../boot-shape';
 import { onLiveEvent } from '../live-events';
@@ -31,6 +32,7 @@ export interface PrinterStatus {
   nozzle_temps?: (Temp & { id: number })[]; nozzle?: Temp; bed?: Temp; chamber?: Temp; nozzles?: NozzleStatus[]; fans?: Record<string, number>; trays?: Tray[]; ams_units?: AmsUnit[]; ams_settings?: AmsSettings; at: string;
   controls?: { fans?: Record<string, { index: number; min: number; max: number; modern?: boolean }>; chamber?: { min: number; max: number }; speed_percent?: TuningRange; flow_percent?: TuningRange; z_offset?: TuningRange };
   cfs_slots?: number;
+  qidi_printer?: boolean;
   qidi_box_connected?: boolean;
   objects?: PrintObject[]; skipped_objects?: string[]; current_object?: string;
 }
@@ -115,6 +117,12 @@ export const unloadFilament = (printer: string) => call<{ trays?: Tray[] }>(path
 export const loadFilament = (printer: string, slot: string) => call<void>(path(printer, '/load'), json('POST', { slot }));
 export const readSpoolTag = (printer: string, slot: string) => call<void>(path(printer, '/tag'), json('POST', { slot }));
 export const dryFilament = (printer: string, unit: number, temp: number, hours: number) => call<void>(path(printer, '/dry'), json('POST', { unit, temp, hours }));
+export interface QidiSendPlan { slots: SpoolSlot[]; external?: SpoolSlot; connected: boolean; loaded?: boolean; filaments?: { tool: number; type: string; colour: string }[] }
+export async function readQidiSendPlan(job: string, printer: string): Promise<QidiSendPlan> {
+  const r = await fetch(path(printer, `/qidi-box?job=${encodeURIComponent(job)}`), { cache: 'no-store' });
+  if (!r.ok) throw await responseError(r);
+  return await r.json() as QidiSendPlan;
+}
 
 export const LEGACY_HOST_KEYS = ['host_type', 'print_host', 'printhost_apikey', 'printhost_port', 'printhost_user', 'printhost_password', 'printhost_authorization_type', 'flashforge_serial_number', 'print_host_webui'];
 export async function migrateLegacyHost(printer: string, name: string, config: Record<string, unknown>): Promise<string | null> {

@@ -4845,6 +4845,13 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
 
     print.throw_if_canceled();
 
+    if (boost::istarts_with(print.config().printer_model.value, "qidi")) {
+        std::string used_extruders;
+        for (const unsigned int filament : print.get_slice_used_filaments(false))
+            used_extruders += (used_extruders.empty() ? "" : ";") + std::to_string(filament);
+        file.write("; used_extruders = " + used_extruders + "\n\n");
+    }
+
     if (!is_bbl_printers && !skip_config_block) {
         file.write("; CONFIG_BLOCK_START\n");
         std::string full_config;

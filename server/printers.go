@@ -581,6 +581,7 @@ type sendBody struct {
 	Override      []string       `json:"override,omitempty"`
 	FlashforgeIFS *bool          `json:"flashforge_ifs,omitempty"`
 	IFSSlots      map[int]int    `json:"ifs_slots,omitempty"`
+	QidiSlots     map[int]int    `json:"qidi_slots,omitempty"`
 	Trays         map[int]string `json:"trays,omitempty" doc:"Filament number to tray, such as {\"1\": \"ams0.2\"}"`
 	DryRun        bool           `json:"dry_run,omitempty" doc:"Check everything and return a preflight report without touching the printer"`
 }
@@ -644,6 +645,12 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request, j *Job, bod
 				fail(w, 400, "flashforge_ifs_slot")
 				return nil
 			}
+		}
+	}
+	for tool, slot := range body.QidiSlots {
+		if !caps.qidiBox || tool < 0 || tool >= qidiBoxes*4 || slot < 0 || slot > qidiBoxes*4 {
+			fail(w, 400, "qidi_box_slot")
+			return nil
 		}
 	}
 	filename := j.DownloadName()
@@ -790,6 +797,7 @@ func (s *Server) startSend(w http.ResponseWriter, r *http.Request, j *Job, body 
 	options := bambuOptions{bedLeveling: body.BedLeveling == nil && caps.bedLeveling || body.BedLeveling != nil && *body.BedLeveling, flowCali: body.FlowCali, timelapse: body.Timelapse, vibrationCali: body.VibrationCali == nil || *body.VibrationCali, amsMapping: amsMapping, amsMapping2: amsMapping2}
 	options.flashforgeIFS = body.FlashforgeIFS
 	options.ifsSlots = body.IFSSlots
+	options.qidiSlots = body.QidiSlots
 	for _, t := range amsMapping {
 		options.useAMS = options.useAMS || t >= 0
 	}
@@ -857,7 +865,7 @@ func (u *upload) done() string {
 
 type bambuOptions struct {
 	flashforgeIFS                                           *bool
-	ifsSlots                                                map[int]int
+	ifsSlots, qidiSlots                                     map[int]int
 	bedLeveling, flowCali, timelapse, vibrationCali, useAMS bool
 	amsMapping                                              []int
 	amsMapping2                                             []bambuTrayAddress

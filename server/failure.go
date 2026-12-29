@@ -65,6 +65,7 @@ var failureTexts = map[string]failureText{
 	"backup_not_restored":                  {Text: "Couldn't import the backup: %s."},
 	"printer_discovery_off":                {Text: "Printer search is off in Settings."},
 	"job_not_claimable":                    {Text: "That slice was canceled or didn't finish."},
+	"qidi_box_slot":                        {Text: "QIDI Box slots are 1–16, or 0 for the external spool."},
 	"scope_required":                       {Text: "That needs a token with the %s scope."},
 	"outside_build_plate":                  {Text: "%s sticks out past the edge of the plate (%s).", Step: "Move it fully onto the print bed, then slice again."},
 	"speculative_needs_plain_slice":        {Text: "speculative priority only works for slicing a plate to G-code"},

@@ -53,13 +53,22 @@ func (moonrakerDriver) send(ctx context.Context, u *upload) (string, error) {
 	if err := h.preflight(ctx, base.JoinPath("/server/info").String()); err != nil {
 		return "", err
 	}
+	var script string
+	if u.start && len(u.options.qidiSlots) > 0 {
+		if script, err = prepareQidiPrint(ctx, h, base, u); err != nil {
+			return "", err
+		}
+	}
 	resp, err := h.upload(u, func(body io.Reader) (*http.Request, error) {
-		return multipartUpload(ctx, base.JoinPath("server/files/upload").String(), "file", u.filename, u.size, body, [][2]string{{"root", "gcodes"}, {"print", fmt.Sprint(u.start)}})
+		return multipartUpload(ctx, base.JoinPath("server/files/upload").String(), "file", u.filename, u.size, body, [][2]string{{"root", "gcodes"}, {"print", fmt.Sprint(u.start && script == "")}})
 	})
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if script != "" {
+		return startQidiPrint(ctx, h, base, u, script)
+	}
 	if u.start {
 		var reply struct {
 			Started bool `json:"print_started"`

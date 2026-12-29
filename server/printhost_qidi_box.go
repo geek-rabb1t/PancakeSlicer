@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -137,16 +139,30 @@ func readQidiFilamentList(ctx context.Context, h *hostSession, base *url.URL) (q
 	return parseQidiFilamentList(string(raw)), err
 }
 
-func readQidiBox(ctx context.Context, p *PrinterConfig) ([]spoolSlot, error) {
-	secret, err := p.secret()
-	if err != nil {
-		return nil, err
+type qidiBoxState struct {
+	Slots     []spoolSlot       `json:"slots"`
+	External  *spoolSlot        `json:"external,omitempty"`
+	Connected bool              `json:"connected"`
+	Loaded    *bool             `json:"loaded,omitempty"`
+	Filaments []qidiJobFilament `json:"filaments,omitempty"`
+}
+
+func qidiExternalSpool(status map[string]map[string]any, boxes int) *spoolSlot {
+	extra, _ := status["multi_color_controller"]["extra"].(map[string]any)
+	info, _ := extra["filament_info"].(map[string]any)
+	slot := spoolSlot{Box: boxes + 1, Slot: 1, Vendor: qidiText(info, "vendor_str"), Name: qidiText(info, "filament_str"), Type: qidiText(info, "filament_type")}
+	if slot.Type == "" {
+		return nil
 	}
-	h, base, err := httpSession(ctx, p, secret)
-	if err != nil {
-		return nil, err
+	if colours, ok := info["color_rgb_str"].([]any); ok && len(colours) > 0 {
+		text, _ := scalarText(colours[0])
+		slot.Colour = hexColour(text)
 	}
-	objects := []string{"save_variables=variables", "multi_color_controller=box"}
+	return &slot
+}
+
+func readQidiBox(ctx context.Context, h *hostSession, base *url.URL) (qidiBoxState, error) {
+	objects := []string{"save_variables=variables", "multi_color_controller=box,extra,extruder_limit_state"}
 	for i := 0; i < qidiBoxes*4; i++ {
 		objects = append(objects, fmt.Sprintf("box_stepper%%20slot%d=runout_button", i))
 	}
@@ -155,10 +171,155 @@ func readQidiBox(ctx context.Context, p *PrinterConfig) ([]spoolSlot, error) {
 			Status map[string]map[string]any `json:"status"`
 		} `json:"result"`
 	}
-	if _, err = h.call(ctx, "GET", base.JoinPath("/printer/objects/query").String()+"?"+strings.Join(objects, "&"), nil, &reply); err != nil {
+	if _, err := h.call(ctx, "GET", base.JoinPath("/printer/objects/query").String()+"?"+strings.Join(objects, "&"), nil, &reply); err != nil {
+		return qidiBoxState{}, err
+	}
+	status := reply.Result.Status
+	slots, err := qidiLoadedSlots(status, func() (qidiFilamentList, error) { return readQidiFilamentList(ctx, h, base) })
+	state := qidiBoxState{Slots: slots}
+	boxes := 0
+	for i := 0; i < qidiBoxes*4; i++ {
+		if qidiText(status["box_stepper slot"+strconv.Itoa(i)], "runout_button") != "" {
+			state.Connected, boxes = true, i/4+1
+		}
+	}
+	state.External = qidiExternalSpool(status, boxes)
+	if loaded, ok := status["multi_color_controller"]["extruder_limit_state"].(bool); ok {
+		state.Loaded = &loaded
+	}
+	return state, err
+}
+
+func qidiToolSlotScript(filaments []gcodeFilament, picks map[int]int) string {
+	enable, lines := "1", ""
+	for _, f := range filaments {
+		if slot := picks[f.tool]; slot > 0 {
+			lines += fmt.Sprintf("\nSAVE_VARIABLE VARIABLE=value_t%d VALUE=\"'slot%d'\"", f.tool, slot-1)
+		} else {
+			enable = "0"
+		}
+	}
+	return "SAVE_VARIABLE VARIABLE=enable_box VALUE=" + enable + lines
+}
+
+func checkQidiPicks(filaments []gcodeFilament, slots []spoolSlot, picks map[int]int) error {
+	external := 0
+	for _, f := range filaments {
+		slot, ok := picks[f.tool]
+		if !ok {
+			return fmt.Errorf("Choose a QIDI Box slot for filament %d.", f.tool+1)
+		}
+		if slot == 0 {
+			external++
+			continue
+		}
+		if !slices.ContainsFunc(slots, func(s spoolSlot) bool { return (s.Box-1)*4+s.Slot == slot }) {
+			return fmt.Errorf("QIDI Box slot %d is empty. Load it or choose another slot for filament %d.", slot, f.tool+1)
+		}
+	}
+	if external > 0 && external < len(filaments) {
+		return errors.New("The external spool can't be combined with QIDI Box slots.")
+	}
+	return nil
+}
+
+func prepareQidiPrint(ctx context.Context, h *hostSession, base *url.URL, u *upload) (string, error) {
+	filaments, err := gcodeFilaments(io.NewSectionReader(u.file, 0, u.size))
+	if err != nil || len(filaments) == 0 {
+		return "", errors.New("Couldn't read the print's filaments. Slice again to choose QIDI Box slots.")
+	}
+	box, err := readQidiBox(ctx, h, base)
+	if err != nil {
+		return "", err
+	}
+	if err := checkQidiPicks(filaments, box.Slots, u.options.qidiSlots); err != nil {
+		return "", err
+	}
+	return qidiToolSlotScript(filaments, u.options.qidiSlots), nil
+}
+
+func saveQidiToolSlots(ctx context.Context, h *hostSession, base *url.URL, script string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	type reply struct {
+		Result struct {
+			Status struct {
+				Stats struct {
+					State string `json:"state"`
+				} `json:"print_stats"`
+				Saved struct {
+					Variables map[string]any `json:"variables"`
+				} `json:"save_variables"`
+			} `json:"status"`
+		} `json:"result"`
+	}
+	query := base.JoinPath("/printer/objects/query").String()
+	var before, after reply
+	if _, err := h.call(ctx, "GET", query+"?print_stats=state", nil, &before); err != nil {
+		return err
+	}
+	if state := before.Result.Status.Stats.State; state == "printing" || state == "paused" {
+		return &connError{"busy", "the printer is " + state + "; wait for its current job to finish"}
+	}
+	body, _ := json.Marshal(map[string]string{"script": script})
+	if _, err := h.call(ctx, "POST", base.JoinPath("/printer/gcode/script").String(), body, nil); err != nil {
+		return err
+	}
+	if _, err := h.call(ctx, "GET", query+"?save_variables=variables", nil, &after); err != nil {
+		return err
+	}
+	for _, line := range strings.Split(script, "\n") {
+		name, value, _ := strings.Cut(strings.TrimPrefix(line, "SAVE_VARIABLE VARIABLE="), " VALUE=")
+		if qidiText(after.Result.Status.Saved.Variables, name) != strings.Trim(value, `"'`) {
+			return fmt.Errorf("the printer didn't keep %s", name)
+		}
+	}
+	return nil
+}
+
+func startQidiPrint(ctx context.Context, h *hostSession, base *url.URL, u *upload, script string) (string, error) {
+	if err := saveQidiToolSlots(ctx, h, base, script); err != nil {
+		return "", fmt.Errorf("%s, but couldn't set its QIDI Box, so the print wasn't started: %w", u.placed(), err)
+	}
+	u.starting()
+	startCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	body, _ := json.Marshal(map[string]string{"filename": u.filename})
+	if code, err := h.call(startCtx, "POST", base.JoinPath("/printer/print/start").String(), body, nil); err != nil {
+		if ctx.Err() != nil {
+			return "", err
+		}
+		if code != 0 {
+			return "", fmt.Errorf("%s, but it didn't start printing: %w", u.placed(), err)
+		}
+		u.outcome = "unconfirmed"
+		return u.placed() + ", though " + u.printer.Name + " hasn't said it started printing yet—check its screen before sending again.", nil
+	}
+	return u.done(), nil
+}
+
+func (s *Server) jobFilaments(r *http.Request, id string) ([]qidiJobFilament, error) {
+	j := s.jobs.Get(id)
+	if j == nil || !s.ownsJob(r, j) || j.Request.Output != "gcode" {
+		return nil, errors.New("Couldn't read the print's filaments. Slice again to choose QIDI Box slots.")
+	}
+	f, err := openStored(j.OutputPath("gcode"))
+	if err != nil {
 		return nil, err
 	}
-	return qidiLoadedSlots(reply.Result.Status, func() (qidiFilamentList, error) { return readQidiFilamentList(ctx, h, base) })
+	defer f.Close()
+	filaments, err := gcodeFilaments(f)
+	out := []qidiJobFilament{}
+	for _, f := range filaments {
+		out = append(out, qidiJobFilament{f.tool, f.material, hexColour(f.color)})
+	}
+	return out, err
+}
+
+type qidiJobFilament struct {
+	Tool   int    `json:"tool"`
+	Type   string `json:"type"`
+	Colour string `json:"colour"`
 }
 
 func (s *Server) qidiFilaments(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +335,17 @@ func (s *Server) qidiFilaments(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	slots, err := readQidiBox(ctx, p)
+	secret, err := p.secret()
+	if err != nil {
+		fail(w, 502, "printer_store_upstream", err.Error())
+		return
+	}
+	h, base, err := httpSession(ctx, p, secret)
+	if err != nil {
+		fail(w, 502, "printer_store_upstream", err.Error())
+		return
+	}
+	box, err := readQidiBox(ctx, h, base)
 	if err != nil {
 		if ctx.Err() != nil || os.IsTimeout(err) {
 			err = errors.New("Timed out waiting for QIDI Box slots.")
@@ -182,5 +353,11 @@ func (s *Server) qidiFilaments(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, "printer_store_upstream", err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"slots": slots})
+	if job := r.URL.Query().Get("job"); job != "" {
+		if box.Filaments, err = s.jobFilaments(r, job); err != nil {
+			fail(w, 409, "printer_store_upstream", err.Error())
+			return
+		}
+	}
+	writeJSON(w, 200, box)
 }
