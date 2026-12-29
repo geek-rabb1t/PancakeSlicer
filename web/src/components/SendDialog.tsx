@@ -331,15 +331,14 @@ function SendView({ close, printer, head, edit, match, matchError, pick }: { clo
         {qidiPlan ? <>
           <label className="modal-check"><Check checked={useQidiBox} disabled={busy || !qidiPlan.connected || !qidiPlan.slots.length} onCheckedChange={setUseQidiBox} />Use QIDI Box</label>
           {!qidiPlan.connected ? <p className="send-note">No QIDI Box connected.</p> : !qidiPlan.slots.length && <p className="send-note">The QIDI Box is empty.</p>}
-          <ul className="send-filaments">{qidiRows.map((row) => <li key={row.tool}>
-            <SlotChip n={row.tool + 1} colour={row.colour} /><span className="send-filament-name">{filaments[row.tool]?.name || row.type}</span>
-            {useQidiBox ? <>
-              {row.slot && <span className="ams-swatch" style={{ background: row.slot.colour }} aria-hidden />}
-              <Dropdown className="combo" aria-label={`QIDI Box slot for filament ${row.tool + 1}`} disabled={busy} value={row.pick}
-                onValueChange={(value) => setQidiSlots((slots) => ({ ...slots, [row.tool]: Number(value) }))}
-                options={qidiPlan.slots.map((slot) => ({ value: qidiSlotNumber(slot), label: `Slot ${qidiSlotNumber(slot)} · ${slot.name || slot.type}` }))} />
-            </> : <><span className="send-arrow" aria-hidden>→</span>{qidiPlan.external && <span className="ams-swatch" style={{ background: qidiPlan.external.colour }} aria-hidden />}External spool{qidiPlan.external && ` · ${qidiPlan.external.name || qidiPlan.external.type}`}</>}
-          </li>)}</ul>
+          <ul className="print-map">{qidiRows.map((row) => { const spool = useQidiBox ? row.slot : qidiPlan.external, name = filaments[row.tool]?.name || row.type; return <li key={row.tool}>
+            <SlotChip n={row.tool + 1} colour={row.colour} /><span className="send-filament-name" title={name}>{name}</span>
+            <span className="ams-swatch" style={spool ? { background: spool.colour } : { visibility: 'hidden' }} aria-hidden />
+            {useQidiBox ? <Dropdown className="combo" aria-label={`QIDI Box slot for filament ${row.tool + 1}`} disabled={busy} value={row.pick}
+              onValueChange={(value) => setQidiSlots((slots) => ({ ...slots, [row.tool]: Number(value) }))}
+              options={qidiPlan.slots.map((slot) => ({ value: qidiSlotNumber(slot), label: `Slot ${qidiSlotNumber(slot)} · ${slot.name || slot.type}` }))} />
+              : <span>External spool{spool && ` · ${spool.name || spool.type}`}</span>}
+          </li>; })}</ul>
         </> : qidiError ? <p className="warning-text">{qidiError}</p> : <p className="send-note" role="status">Reading filaments from the printer…</p>}
         {qidiBlocks.map((line) => <p key={line} className="warning-text">{line}</p>)}
         {qidiPlan?.connected && <p className="send-note">Upload only doesn't send this choice. Make it on the printer when you start the print.</p>}
