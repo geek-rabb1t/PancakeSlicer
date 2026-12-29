@@ -373,9 +373,10 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
     report.max_contact  = report_clearance.max_contact;
     const size_t normal = size_t(PrintEstimatedStatistics::ETimeMode::Normal);
     report.time_s       = result.print_statistics.modes[normal].time;
-    for (const GCodeProcessorResult::MoveVertex &move : result.moves)
-        if (result.state(move).nonplanar_patch_shell != 0xFF)
-            report.curved_time_s += move.time[normal];
+    if (result.nonplanar)
+        for (const GCodeProcessorResult::MoveVertex &move : result.moves)
+            if (result.state(move).nonplanar_patch_shell != 0xFF)
+                report.curved_time_s += move.time[normal];
     return report;
 }
 
