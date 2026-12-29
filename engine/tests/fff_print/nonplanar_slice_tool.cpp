@@ -1263,6 +1263,33 @@ indexed_triangle_set plate_mesh(const Model &model)
     return out;
 }
 
+indexed_triangle_set plate_thumbnail_mesh(const Model &model, std::vector<int> &filaments)
+{
+    indexed_triangle_set out;
+    for (const ModelObject *object : model.objects)
+        for (const ModelVolume *volume : object->volumes) {
+            if (!volume->is_model_part())
+                continue;
+            std::vector<indexed_triangle_set> painted;
+            if (volume->mmu_segmentation_facets.empty())
+                painted.emplace_back(volume->mesh().its);
+            else
+                volume->mmu_segmentation_facets.get_facets(*volume, painted);
+            for (size_t i = 0; i < painted.size(); ++i) {
+                if (painted[i].indices.empty())
+                    continue;
+                its_transform(painted[i], volume->get_matrix(), true);
+                for (const ModelInstance *instance : object->instances) {
+                    indexed_triangle_set its = painted[i];
+                    its_transform(its, instance->get_matrix(), true);
+                    its_merge(out, its);
+                    filaments.resize(out.indices.size(), i == 0 ? volume->extruder_id() : int(i));
+                }
+            }
+        }
+    return out;
+}
+
 const nlohmann::json &catalog_printer(const Args &args)
 {
     static const nlohmann::json empty = nlohmann::json::object();
@@ -1341,9 +1368,10 @@ void write_gcode_3mf(const Args &args, Model &model, Print &print, DynamicPrintC
     std::snprintf(weight, sizeof(weight), "%.2f", print.print_statistics().total_weight);
     plate->gcode_weight = weight;
 
-    const indexed_triangle_set mesh     = plate_mesh(model);
-    const std::string &colour = config.option<ConfigOptionStrings>("filament_colour")->get_at(0);
-    ThumbnailData plate_png = render_thumbnail(mesh, 512, 512, false, colour), top_png = render_thumbnail(mesh, 512, 512, true, colour);
+    std::vector<int> filaments;
+    const indexed_triangle_set mesh = plate_thumbnail_mesh(model, filaments);
+    const std::vector<std::string> &colours = config.option<ConfigOptionStrings>("filament_colour")->values;
+    ThumbnailData plate_png = render_thumbnail(mesh, 512, 512, false, colours, filaments), top_png = render_thumbnail(mesh, 512, 512, true, colours, filaments);
     ThumbnailData no_light_png = plate_png, pick_png = top_png;
     if (!plate->thumbnail_file.empty() && fs::exists(plate->thumbnail_file))
         plate_png.reset();
@@ -4487,20 +4515,21 @@ int run_tool(int argc, char **argv, LiveSession *live)
         const double c_export = process_cpu_seconds();
         GCodeProcessorResult result;
         std::optional<indexed_triangle_set> mesh;
+        std::vector<int> thumbnail_filaments;
         std::vector<std::array<double, 7>> planned;
         if (!args.planned_out.empty())
             GCodeWriter::planned_moves = &planned;
-        print.export_gcode(args.output, &result, [&args, &model, &mesh, &config, bounds_only](const ThumbnailsParams &params) {
+        print.export_gcode(args.output, &result, [&args, &model, &mesh, &thumbnail_filaments, &config, bounds_only](const ThumbnailsParams &params) {
             ThumbnailsList list;
             if (bounds_only)
                 return list;
             if (!mesh && !params.sizes.empty())
-                mesh = plate_mesh(model);
+                mesh = plate_thumbnail_mesh(model, thumbnail_filaments);
             for (const Vec2d &size : params.sizes)
                 list.push_back(render_thumbnail(*mesh, unsigned(size.x()), unsigned(size.y()), false,
-                    config.option<ConfigOptionStrings>("filament_colour")->get_at(0)));
+                    config.option<ConfigOptionStrings>("filament_colour")->values, thumbnail_filaments));
             if (args.low_memory)
-                mesh.reset();
+                mesh.reset(), thumbnail_filaments.clear();
             return list;
         }, args.verify || !args.json.empty());
         if (native_step) std::cout << native_step->summary() << "\n";

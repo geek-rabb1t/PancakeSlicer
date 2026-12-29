@@ -31,7 +31,8 @@ struct ThumbnailData
     }
 };
 
-ThumbnailData render_thumbnail(const indexed_triangle_set &mesh, unsigned width, unsigned height, bool top, const std::string &colour = "#00AE42");
+ThumbnailData render_thumbnail(const indexed_triangle_set &mesh, unsigned width, unsigned height, bool top,
+                               const std::vector<std::string> &colours, const std::vector<int> &filaments);
 
 using ThumbnailsList = std::vector<ThumbnailData>;
 
