@@ -1054,6 +1054,8 @@ public:
 
     bool &is_BBL_printer() { return m_isBBLPrinter; }
     const bool is_BBL_printer() const { return m_isBBLPrinter; }
+    bool spread_top_widths() const { return m_spread_top_widths; }
+    void set_spread_top_widths(bool spread) { m_spread_top_widths = spread; }
     WipeTowerType wipe_tower_type() const { return is_BBL_printer() ? WipeTowerType::Type1 : m_config.wipe_tower_type.value; }
     CalibMode& calib_mode() { return m_calib_params.mode; }
     const CalibMode calib_mode() const { return m_calib_params.mode; }
@@ -1184,6 +1186,7 @@ private:
     PrintRegionPtrs                         m_print_regions;
     
     bool m_isBBLPrinter = false;
+    bool m_spread_top_widths = false;
 
     ExtrusionEntityCollection               m_skirt;
     std::vector<SkirtBrimGroup>             m_skirt_brim_groups;

@@ -449,6 +449,7 @@ public:
     bool               preserve_points = false;
     Polyline3          entry_travel;
     std::vector<Vec3f> entry_tool_axis;
+    Points3            smooth_after;
 
     ExtrusionPathConformal(Polyline3 &&polyline, const ExtrusionPath &rhs,
                            std::vector<float> &&bead_height, std::vector<Vec3f> &&tool_axis = {});

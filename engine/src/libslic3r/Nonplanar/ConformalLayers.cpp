@@ -1201,12 +1201,14 @@ size_t layer_order_head_conflicts(const std::vector<FieldRoad> &roads, size_t la
 }
 
 void link_roads(ExtrusionEntitiesPtr &roads, const ExPolygons *area, double fill_reach,
-                const std::function<double(const Vec2d &)> &surface)
+                const std::function<double(const Vec2d &)> &surface, bool join_tops)
 {
     constexpr double LinkMax = 1.5, LinkWalls = 3.5, LinkRise = 0.3, LinkStep = 0.6, LinkBow = 0.05;
     for (size_t i = 1; i < roads.size(); ++i) {
         auto *prev = static_cast<ExtrusionPathConformal *>(roads[i - 1]);
         auto *next = static_cast<ExtrusionPathConformal *>(roads[i]);
+        if (!join_tops && (prev->role() == erTopSolidInfill || next->role() == erTopSolidInfill))
+            continue;
         const Point3 &a = prev->polyline.points.back(), &b = next->polyline.points.front();
         const Vec3d   d = unscale(b) - unscale(a);
         const bool   fills = prev->role() == erInternalInfill && next->role() == erInternalInfill;

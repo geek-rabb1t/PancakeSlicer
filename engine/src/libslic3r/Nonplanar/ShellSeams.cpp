@@ -103,14 +103,14 @@ std::vector<ConformalPoint> shape_runs(const std::vector<ConformalPoint> &points
 }
 
 void orient_free_roads(std::vector<const ExtrusionPathConformal *> &order, std::vector<ExtrusionPathConformal> &storage,
-                       double min_rise, bool chain_inside)
+                       double min_rise, bool chain_inside, const std::function<bool(const ExtrusionPathConformal &)> &keep)
 {
     storage.clear();
     storage.reserve(order.size());
     const coord_t rise = coord_t(scale_(min_rise));
     for (size_t i = 0; i < order.size(); ++i) {
         const ExtrusionPathConformal &path = *order[i];
-        if (path.preserve_points || path.polyline.points.size() < 2 || !path.tool_axis.empty())
+        if (path.preserve_points || path.polyline.points.size() < 2 || !path.tool_axis.empty() || (keep && keep(path)))
             continue;
         const Point3 &first = path.polyline.points.front(), &last = path.polyline.points.back();
         const bool joined = (i > 0 && order[i - 1]->polyline.points.back().to_point() == first.to_point()) ||

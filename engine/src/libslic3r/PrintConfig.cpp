@@ -764,6 +764,7 @@ CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(NonplanarTopPattern)
 
 static const t_config_enum_values s_keys_map_NonplanarTopOrder = {
     { "continuous", int(NonplanarTopOrder::Continuous) },
+    { "concentric", int(NonplanarTopOrder::Concentric) },
     { "monotonic",  int(NonplanarTopOrder::Monotonic)  },
     { "follow",     int(NonplanarTopOrder::Follow)     }
 };
@@ -775,9 +776,15 @@ bool nonplanar_top_monotonic(const PrintRegionConfig &config)
     case NonplanarTopOrder::Monotonic: return true;
     case NonplanarTopOrder::Follow:
         return config.top_surface_pattern.value == ipMonotonic || config.top_surface_pattern.value == ipMonotonicLine;
-    case NonplanarTopOrder::Continuous: break;
+    case NonplanarTopOrder::Continuous:
+    case NonplanarTopOrder::Concentric: break;
     }
     return false;
+}
+
+bool nonplanar_top_concentric(NonplanarMode mode, const PrintRegionConfig &config)
+{
+    return morph_mode(mode) && config.nonplanar_top_order.value == NonplanarTopOrder::Concentric;
 }
 
 static const t_config_enum_values s_keys_map_NonplanarFallback = {
@@ -5506,7 +5513,10 @@ void PrintConfigDef::init_fff_params()
     def->category = L("Quality");
     def->tooltip  = L("How the lines of the outermost curved shell follow one another. Continuous zig-zag joins each line to the "
                       "next at its end, as the solid layers under it print, so the nozzle stays on the surface without a stop, "
-                      "travel or lift between lines. Monotonic lays every line after its neighbour on one side, joined by "
+                      "travel or lift between lines. "
+                      "Continuous concentric follows the outline of each top in rings joined into one line, each ring running "
+                      "against the one before it; it works with Smooth morph and Stress-aligned, and is zig-zag on the other methods. "
+                      "Monotonic lays every line after its neighbour on one side, joined by "
                       "moves without extrusion. As top surface pattern is monotonic when the top surface pattern is Monotonic or "
                       "Monotonic line, and zig-zag otherwise; Smooth morph's, Conformal layers' and Slant's curved layers then "
                       "use the top surface pattern itself. On Conformal layers, Monotonic line's separate lines step against "
@@ -5514,9 +5524,11 @@ void PrintConfigDef::init_fff_params()
                       " Default: Continuous zig-zag. Unit: unitless choice. Auto uses the same order.");
     def->enum_keys_map = &ConfigOptionEnum<NonplanarTopOrder>::get_enum_values();
     def->enum_values.push_back("continuous");
+    def->enum_values.push_back("concentric");
     def->enum_values.push_back("monotonic");
     def->enum_values.push_back("follow");
     def->enum_labels.push_back(L("Continuous zig-zag"));
+    def->enum_labels.push_back(L("Continuous concentric"));
     def->enum_labels.push_back(L("Monotonic"));
     def->enum_labels.push_back(L("As top surface pattern"));
     def->mode     = comAdvanced;

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,6 +16,7 @@
 #include "ConformalShells.hpp"
 #include "CurvedTopsSurface.hpp"
 #include "Repair.hpp"
+#include "RingOrder.hpp"
 #include "HeadEnvelope.hpp"
 #include "LayerSources.hpp"
 #include "Multiplanar.hpp"
@@ -194,7 +196,10 @@ DynamicPrintConfig deform_print_config(const PrintObject &object, double road_an
     const double top_w  = object.printing_region(0).config().top_surface_line_width.get_abs_value(nozzle);
     if (top_w <= 0. || top_w > 0.75 * nozzle)
         set("top_surface_line_width", float_to_string_decimal_point(0.75 * nozzle));
-    if (const PrintRegionConfig &rcfg = object.printing_region(0).config(); rcfg.nonplanar_top_order.value != NonplanarTopOrder::Follow)
+    if (const PrintRegionConfig &rcfg = object.printing_region(0).config(); nonplanar_top_concentric(object.config().nonplanar_mode.value, rcfg)) {
+        set("top_surface_pattern", "concentric");
+        set("top_surface_fill_order", "default");
+    } else if (rcfg.nonplanar_top_order.value != NonplanarTopOrder::Follow)
         set("top_surface_pattern", nonplanar_top_monotonic(rcfg) ? "monotonic" : "rectilinear");
     if (!std::isnan(road_angle)) {
         const std::string deg = float_to_string_decimal_point(Geometry::rad2deg(road_angle));
@@ -215,7 +220,7 @@ DynamicPrintConfig deform_print_config(const PrintObject &object, double road_an
 
 void map_path(const ExtrusionPath &path, const Vec2d &center, double level, double thickness, const LayerField &field, double raft,
               double step, std::vector<ExtrusionPathConformal *> &result, const std::function<bool(const Vec3d &)> &drop = {},
-              double tolerance = 0.01)
+              double tolerance = 0.01, const std::function<double(const Vec2d &, double, double)> &settle = {})
 {
     const Points3 &src = path.polyline.points;
     if (src.size() < 2)
@@ -253,7 +258,8 @@ void map_path(const ExtrusionPath &path, const Vec2d &center, double level, doub
             std::vector<float> ins_h;
             for (int k = 1; k < n; ++k) {
                 const Vec2d p = a + (b - a) * (double(k) / n);
-                ins.push_back(Point3::new_scale(p.x(), p.y(), field.z_at(p, level) + raft));
+                const double z = field.z_at(p, level);
+                ins.push_back(Point3::new_scale(p.x(), p.y(), (settle ? settle(p, z, path.width) : z) + raft));
                 ins_h.push_back(bh[i - 1] + (bh[i] - bh[i - 1]) * float(k) / float(n));
             }
             pts.insert(pts.begin() + i, ins.begin(), ins.end());
@@ -272,8 +278,9 @@ void map_path(const ExtrusionPath &path, const Vec2d &center, double level, doub
         beads.clear();
     };
     for (const Vec2d &p : xy) {
-        const double top = field.z_at(p, level);
-        const double bot = field.z_at(p, level - thickness);
+        const double free = field.z_at(p, level);
+        const double top  = settle ? settle(p, free, path.width) : free;
+        const double bot  = field.z_at(p, level - thickness);
         const double j   = std::max(0., top - bot) / thickness;
         const double bead = j < MinStretch ? 0. : bead_height_for_area(path.width, j * area);
         if (j < MinStretch || (drop && drop(Vec3d(p.x(), p.y(), top - 0.5 * bead)))) {
@@ -341,32 +348,6 @@ struct Flattener
     }
 };
 
-struct PathRun
-{
-    Points3            pts;
-    std::vector<float> heights, widths;
-};
-PathRun path_run(const ExtrusionPathConformal &path, double length, bool from_back)
-{
-    PathRun      out;
-    const size_t n      = path.polyline.points.size();
-    const bool   widths = path.bead_width.size() == n;
-    auto at = [&](size_t k) { return from_back ? n - 1 - k : k; };
-    auto pos = [&](size_t k) { return unscale(path.polyline.points[at(k)]); };
-    double done = 0.;
-    for (size_t k = 1; k < n && done < length; ++k) {
-        const double l = (pos(k) - pos(k - 1)).norm();
-        const double t = l > 0. ? std::min(1., (length - done) / l) : 1.;
-        const Vec3d  q = pos(k - 1) + t * (pos(k) - pos(k - 1));
-        out.pts.emplace_back(coord_t(scale_(q.x())), coord_t(scale_(q.y())), coord_t(scale_(q.z())));
-        out.heights.emplace_back(path.bead_height[at(k - 1)] + float(t) * (path.bead_height[at(k)] - path.bead_height[at(k - 1)]));
-        if (widths)
-            out.widths.emplace_back(path.bead_width[at(k - 1)] + float(t) * (path.bead_width[at(k)] - path.bead_width[at(k - 1)]));
-        done += t * l;
-    }
-    return out;
-}
-
 void overlap_cut(ExtrusionPathConformal &a, ExtrusionPathConformal &b)
 {
     const double length = 0.5 * StartRamp;
@@ -384,7 +365,8 @@ void overlap_cut(ExtrusionPathConformal &a, ExtrusionPathConformal &b)
         b.bead_width.insert(b.bead_width.begin(), tail.widths.rbegin(), tail.widths.rend());
 }
 
-void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = true, const ExPolygons *islands = nullptr)
+void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = true, const ExPolygons *islands = nullptr,
+                 bool top_rings = false, bool solid_rings = false)
 {
     auto is_wall = [](const ExtrusionEntity *e) {
         const ExtrusionRole r = e->role();
@@ -428,14 +410,26 @@ void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = t
     ExtrusionEntitiesPtr out;
     out.reserve(shell.entities.size());
     for (ExtrusionEntitiesPtr &group : groups) {
-        ExtrusionEntitiesPtr walls, rest;
+        ExtrusionEntitiesPtr walls, rest, tops;
         for (ExtrusionEntity *e : group)
-            (is_wall(e) ? walls : rest).push_back(e);
+            (is_wall(e) ? walls : top_rings && e->role() == erTopSolidInfill ? tops : rest).push_back(e);
         if (!walls.empty())
             last = walls.back()->last_point();
+        ExtrusionEntitiesPtr solids;
+        if (solid_rings) {
+            const auto solid = std::stable_partition(rest.begin(), rest.end(), [](const ExtrusionEntity *e) { return e->role() != erSolidInfill; });
+            solids.assign(solid, rest.end());
+            if (order_rings_uphill(solids, last))
+                rest.erase(solid, rest.end());
+            else
+                solids.clear();
+        }
         if (!rest.empty())
             chain_and_reorder_extrusion_entities(rest, last);
-        for (ExtrusionEntitiesPtr *part : { &walls, &rest })
+        rest.insert(rest.end(), solids.begin(), solids.end());
+        if (top_rings)
+            order_rings_uphill(tops, rest.empty() ? last : rest.back()->last_point(), &walls);
+        for (ExtrusionEntitiesPtr *part : { &walls, &rest, &tops })
             for (ExtrusionEntity *e : *part) {
                 auto *cur  = static_cast<ExtrusionPathConformal *>(e);
                 auto *prev = out.empty() ? nullptr : static_cast<ExtrusionPathConformal *>(out.back());
@@ -1176,6 +1170,7 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
         model_object->layer_height_profile.set(profile);
     }
     Print print;
+    print.set_spread_top_widths(nonplanar_top_concentric(ocfg.nonplanar_mode.value, object.printing_region(0).config()));
     try {
         const auto  *stress     = dynamic_cast<const StressLayerField *>(field);
         const double road_angle = stress != nullptr ? (ocfg.nonplanar_stress_align_infill.value ? stress->dominant_fill_angle() :
@@ -1213,6 +1208,32 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
     std::vector<int>                                   planar_host(sliced.layers().size(), -1);
     const double                                       step = morph ? 0.25 : 0.5;
     std::unique_ptr<sla::IndexedMesh> wall_mesh = host_walls ? std::make_unique<sla::IndexedMesh>(mesh_of()) : nullptr;
+    std::unique_ptr<sla::IndexedMesh> top_mesh  = print.spread_top_widths() ? std::make_unique<sla::IndexedMesh>(mesh_of()) : nullptr;
+    const std::function<double(const Vec2d &, double, double)> settle_top = [&](const Vec2d &p, double z, double width) {
+        constexpr double Above = 1., Near = 0.15, Around = 0.3;
+        const auto down = [&](const Vec2d &q) { return top_mesh->query_ray_hit(Vec3d(q.x(), q.y(), z + Above), -Vec3d::UnitZ()); };
+        const auto low  = [&](const sla::IndexedMesh::hit_result &hit) {
+            return hit.is_hit() && !hit.is_inside() && std::abs(hit.distance() - Above) < Near;
+        };
+        Vec2d away = Vec2d::Zero();
+        for (int k = 0; k < 8; ++k) {
+            const Vec2d d(std::cos(0.25 * PI * k), std::sin(0.25 * PI * k));
+            if (const auto hit = down(p + Around * d); hit.is_hit() && (hit.is_inside() || hit.distance() < Above - Near))
+                away -= d;
+        }
+        if (away.norm() < 0.5)
+            return z;
+        away.normalize();
+        if (!low(down(p + 0.5 * width * away)))
+            return z;
+        const Vec2d q   = p + Around * away;
+        const auto  hit = down(q);
+        if (!low(hit) || std::abs(hit.normal().z()) < 0.5)
+            return z;
+        const Vec3d  n    = hit.normal();
+        const double face = z + Above - hit.distance() - (n.x() * (p.x() - q.x()) + n.y() * (p.y() - q.y())) / n.z();
+        return std::clamp(face, z - Near, z);
+    };
     const double                      steep_nz  = std::cos(Geometry::deg2rad(HostWallTilt));
     const std::function<bool(const Vec3d &)> steep = [&](const Vec3d &p) {
         int   face = -1;
@@ -1239,7 +1260,8 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
                 if (p.role() == erIroning)
                     continue;
                 map_path(p, center, level, layer->height, *field, raft, step, curved[i],
-                         host_walls && outer_wall(p.role()) ? steep : std::function<bool(const Vec3d &)>(), morph ? 0.002 : 0.01);
+                         host_walls && outer_wall(p.role()) ? steep : std::function<bool(const Vec3d &)>(), morph ? 0.002 : 0.01,
+                         top_mesh && p.role() == erTopSolidInfill ? settle_top : std::function<double(const Vec2d &, double, double)>());
             }
         }
     });
@@ -1315,7 +1337,7 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
             cut_at_events(whole, cuts, [&](int slab, ExtrusionPathConformal *piece) {
                 const ExtrusionRole role = piece->role();
                 if (morph && (role == erTopSolidInfill || role == erExternalPerimeter) && last_piece != nullptr &&
-                    last_piece->polyline.points.back() == piece->polyline.points.front()) {
+                    (!print.spread_top_widths() || last_piece->width == piece->width) && last_piece->polyline.points.back() == piece->polyline.points.front()) {
                     overlap_cut(*last_piece, *piece);
                     for (const Point3 &pt : last_piece->polyline.points) {
                         last_patch->z_min = std::min(last_patch->z_min, unscale<double>(pt.z()));
@@ -1350,6 +1372,9 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
     out.patches.clear();
     const ConfigOptionFloatOrPercent &anchor_max  = object.printing_region(0).config().infill_anchor_max;
     const double                      fill_anchor = anchor_max.percent ? 0.01 * anchor_max.value * nozzle : anchor_max.value;
+    const PrintRegionConfig &region_cfg  = object.printing_region(0).config();
+    const bool               top_rings   = nonplanar_top_concentric(ocfg.nonplanar_mode.value, region_cfg);
+    const bool               solid_rings = top_rings && region_cfg.internal_solid_infill_pattern.value == ipConcentric;
     for (auto &[key, patch] : bands) {
         const auto [b, slab] = key;
         Point last(0, 0);
@@ -1362,10 +1387,10 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
             const Layer *layer = sliced.layers()[shell_layer[key][si]];
             ExPolygons   area  = layer->lslices;
             translate(area, sliced.center_offset());
-            link_pieces(shell, last, false, &area);
+            link_pieces(shell, last, false, &area, top_rings, solid_rings);
             link_roads(shell.entities, &area, field->whole_levels() ? 0. : fill_anchor, [&, &patch = patch](const Vec2d &xy) {
                 return std::clamp(field->z_at(xy, layer->print_z) + raft, patch.z_min, patch.z_max);
-            });
+            }, !top_rings);
         }
         patch.kind         = PatchKind::Volume;
         patch.band         = b;
@@ -1378,9 +1403,12 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
         patch.host_layer   = event_host(cuts, slab, layer_z, it == layer_z.begin() ? 0 : size_t(it - layer_z.begin()) - 1);
         const coord_t dz   = coord_t(scale_(layer_z[patch.host_layer]));
         for (ExtrusionEntityCollection &shell : patch.shell_paths)
-            for (ExtrusionEntity *ee : shell.entities)
-                for (Point3 &pt : static_cast<ExtrusionPathConformal *>(ee)->polyline.points)
-                    pt.z() -= dz;
+            for (ExtrusionEntity *ee : shell.entities) {
+                auto &path = *static_cast<ExtrusionPathConformal *>(ee);
+                for (Points3 *pts : { &path.polyline.points, &path.smooth_after })
+                    for (Point3 &pt : *pts)
+                        pt.z() -= dz;
+            }
         out.patches.push_back(std::move(patch));
     }
     out.report = report;

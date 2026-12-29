@@ -74,6 +74,7 @@ struct FillParams
     bool        complete 		{ false };
 
     bool        use_arachne{ false };
+    bool        spread_widths{ false };
     coordf_t    layer_height    { 0.f };
 
     bool        gyroid_optimized { false };

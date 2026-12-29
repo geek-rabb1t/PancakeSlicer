@@ -8929,16 +8929,18 @@
     "type": "Enum",
     "label": "Curved top line order",
     "full_label": "",
-    "tooltip": "How the lines of the outermost curved shell follow one another. Continuous zig-zag joins each line to the next at its end, as the solid layers under it print, so the nozzle stays on the surface without a stop, travel or lift between lines. Monotonic lays every line after its neighbour on one side, joined by moves without extrusion. As top surface pattern is monotonic when the top surface pattern is Monotonic or Monotonic line, and zig-zag otherwise; Smooth morph's, Conformal layers' and Slant's curved layers then use the top surface pattern itself. On Conformal layers, Monotonic line's separate lines step against each other on sloped layers and the export can step down to flat layers (chevron and pyramid samples). Default: Continuous zig-zag. Unit: unitless choice. Auto uses the same order.",
+    "tooltip": "How the lines of the outermost curved shell follow one another. Continuous zig-zag joins each line to the next at its end, as the solid layers under it print, so the nozzle stays on the surface without a stop, travel or lift between lines. Continuous concentric follows the outline of each top in rings joined into one line, each ring running against the one before it; it works with Smooth morph and Stress-aligned, and is zig-zag on the other methods. Monotonic lays every line after its neighbour on one side, joined by moves without extrusion. As top surface pattern is monotonic when the top surface pattern is Monotonic or Monotonic line, and zig-zag otherwise; Smooth morph's, Conformal layers' and Slant's curved layers then use the top surface pattern itself. On Conformal layers, Monotonic line's separate lines step against each other on sloped layers and the export can step down to flat layers (chevron and pyramid samples). Default: Continuous zig-zag. Unit: unitless choice. Auto uses the same order.",
     "category": "Quality",
     "sidetext": "",
     "enum_values": [
       "continuous",
+      "concentric",
       "monotonic",
       "follow"
     ],
     "enum_labels": [
       "Continuous zig-zag",
+      "Continuous concentric",
       "Monotonic",
       "As top surface pattern"
     ],

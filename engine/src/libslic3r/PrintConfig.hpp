@@ -713,6 +713,7 @@ PRINT_CONFIG_CLASS_DEFINE(
     )
 
 bool nonplanar_top_monotonic(const PrintRegionConfig &config);
+bool nonplanar_top_concentric(NonplanarMode mode, const PrintRegionConfig &config);
 
 PRINT_CONFIG_CLASS_DEFINE(
     MachineEnvelopeConfig,

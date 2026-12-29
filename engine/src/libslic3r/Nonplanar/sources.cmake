@@ -61,6 +61,8 @@ set(nonplanar_sources
     Nonplanar/Report.hpp
     Nonplanar/Rests.cpp
     Nonplanar/Rests.hpp
+    Nonplanar/RingOrder.cpp
+    Nonplanar/RingOrder.hpp
     Nonplanar/RotaryRouter.cpp
     Nonplanar/RotaryRouter.hpp
     Nonplanar/RotarySkin.cpp

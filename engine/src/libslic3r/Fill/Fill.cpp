@@ -1742,6 +1742,9 @@ void Layer::make_fills(const FillAdaptive::RegionOctrees* fill_octrees, FillLigh
 		params.resolution        = resolution;
         params.use_arachne       = surface_fill.params.pattern == ipConcentric || surface_fill.params.pattern == ipSpiralInset ||
                                    surface_fill.params.pattern == ipConcentricInternal;
+        params.spread_widths     = (surface_fill.params.extrusion_role == erTopSolidInfill || surface_fill.params.pattern == ipConcentricInternal ||
+                                    (surface_fill.params.extrusion_role == erSolidInfill && surface_fill.params.pattern == ipConcentric)) &&
+                                   this->object()->print()->spread_top_widths();
         params.layer_height      = layerm->layer()->height;
         params.lateral_lattice_angle_1   = surface_fill.params.lateral_lattice_angle_1;
         params.lateral_lattice_angle_2   = surface_fill.params.lateral_lattice_angle_2;

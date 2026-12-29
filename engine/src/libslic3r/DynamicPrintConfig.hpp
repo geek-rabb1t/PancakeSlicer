@@ -265,7 +265,7 @@ enum class ImexVizTheme {
 
 enum class RotaryLayout : unsigned char { None, TableBC, TableAC, HeadAB, HeadBC };
 enum class NonplanarTopPattern : unsigned char { Contour, Rectilinear, Concentric };
-enum class NonplanarTopOrder : unsigned char { Continuous, Monotonic, Follow };
+enum class NonplanarTopOrder : unsigned char { Continuous, Concentric, Monotonic, Follow };
 enum class NonplanarFallback : unsigned char { ZAA, Planar, None };
 enum class TopTexture : unsigned char { None, Ribs, Knurl };
 enum class BrickWalls : unsigned char { None, HalfLayer, DoubleHeight };

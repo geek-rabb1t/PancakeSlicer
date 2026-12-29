@@ -660,7 +660,8 @@ if (SLIC3R_UNITY_BUILD)
         Nonplanar/ConformalLayers.cpp Nonplanar/ConformalShells.cpp Nonplanar/CurvedOverhang.cpp
         Nonplanar/CurvedTopsSchedule.cpp Nonplanar/DeformSlice.cpp Nonplanar/LayerSources.cpp
         Nonplanar/Multiplanar.cpp Nonplanar/MultiplanarConfirm.cpp Nonplanar/NativePrint.cpp
-        Nonplanar/OrientationField.cpp Nonplanar/PatchTools.cpp Nonplanar/ShellPaths.cpp Nonplanar/StressField.cpp
+        Nonplanar/OrientationField.cpp Nonplanar/PatchTools.cpp Nonplanar/RingOrder.cpp Nonplanar/ShellPaths.cpp
+        Nonplanar/StressField.cpp
         ${nonplanar_research_sources} ${nonplanar_research_core_sources} MacUtils.mm Format/ModelIO.mm
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif ()

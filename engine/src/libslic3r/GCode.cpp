@@ -10284,6 +10284,9 @@ std::string GCode::extrude_conformal_patches(const Print &print, const std::vect
                             order.emplace_back(path);
                     pass_end.emplace_back(order.size());
                 }
+                const bool rings_ordered  = patch.kind == Nonplanar::PatchKind::Volume &&
+                                            nonplanar_top_concentric(object.config().nonplanar_mode.value, region.config());
+                const bool solids_ordered = rings_ordered && region.config().internal_solid_infill_pattern.value == ipConcentric;
                 std::deque<ExtrusionPathConformal> reordered;
                 if (!imported && m_writer.tool_kinematics().rotary_count() == 0)
                     for (size_t k = 0; k < patch.shell_paths.size(); ++k) {
@@ -10297,11 +10300,19 @@ std::string GCode::extrude_conformal_patches(const Print &print, const std::vect
                                 for (const Point3 &q : (*it)->polyline.points)
                                     lo = std::min(lo, q.z()), hi = std::max(hi, q.z());
                         const bool flat = patch.kind == Nonplanar::PatchKind::Overhang && hi - lo < scaled<coord_t>(0.02);
+                        size_t     e    = pass_end[k];
+                        if (solids_ordered)
+                            e = size_t(std::find_if(order.begin() + b, order.begin() + e,
+                                                    [](const ExtrusionPathConformal *p) { return p->role() == erSolidInfill; }) - order.begin());
                         if (!visible && !flat)
-                            Nonplanar::order_pass_roads(order, b, pass_end[k], reordered);
+                            Nonplanar::order_pass_roads(order, b, e, reordered);
                     }
                 std::vector<ExtrusionPathConformal> oriented;
-                Nonplanar::orient_free_roads(order, oriented, 0.1, patch.kind == Nonplanar::PatchKind::Volume && conformal.morph_strips);
+                Nonplanar::orient_free_roads(order, oriented, 0.1, patch.kind == Nonplanar::PatchKind::Volume && conformal.morph_strips,
+                                             [rings_ordered, solids_ordered](const ExtrusionPathConformal &path) {
+                                                 return (rings_ordered && path.role() == erTopSolidInfill) ||
+                                                        (solids_ordered && path.role() == erSolidInfill);
+                                             });
                 std::deque<ExtrusionPathConformal> fuzzed;
                 if (patch.kind == Nonplanar::PatchKind::Overhang || patch.kind == Nonplanar::PatchKind::Volume) {
                     const FuzzySkinConfig fuzzy = Feature::FuzzySkin::fuzzy_skin_config(region.config(), int(layer->id()));
@@ -10660,12 +10671,19 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
             const Vec2d origin   = this->point_to_gcode(Point(0, 0));
             m_conformal_gradient = [&slope_gradient, origin](const Vec2d &p) { return slope_gradient(p - origin); };
         }
-        m_conformal_open_end = (r + 1 == runs.size() && open_end) || m_conformal_scarf;
+        const bool rings      = nonplanar_top_concentric(m_config.nonplanar_mode.value, m_config);
+        const bool top_ring   = rings && path.role() == erTopSolidInfill;
+        const bool solid_ring = rings && path.role() == erSolidInfill && m_config.internal_solid_infill_pattern.value == ipConcentric;
+        m_conformal_open_end  = (r + 1 == runs.size() && open_end) || m_conformal_scarf || top_ring;
+        m_conformal_ring      = (top_ring || solid_ring) && !m_conformal_scarf;
+        m_conformal_last_ring = m_conformal_ring && top_ring && r + 1 == runs.size() && next == nullptr;
         gcode += ";_NONPLANAR_PATH\n";
         this->_extrude(gcode, sub, description);
         m_conformal_gradient = nullptr;
-        m_conformal_ramp     = false;
-        m_conformal_open_end = false;
+        m_conformal_ramp      = false;
+        m_conformal_open_end  = false;
+        m_conformal_ring      = false;
+        m_conformal_last_ring = false;
         if (r + 1 < runs.size()) {
             gcode += path.preserve_points ? this->conformal_retract() : this->wipe_conformal_path();
             m_conformal_on_bead = true;
@@ -10678,12 +10696,23 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
         m_conformal_prev = &path;
         return gcode;
     }
-    const bool hop      = !glide_on && this->conformal_short_hop(path, next, hop_to);
-    m_conformal_primed  = !glide_on && !hop && !rotary && !path.preserve_points && this->conformal_keep_primed(path.role(), next, &path);
+    const bool smooth   = !glide_on && !rotary && !path.smooth_after.empty();
+    const bool hop      = !glide_on && !smooth && this->conformal_short_hop(path, next, hop_to);
+    m_conformal_primed  = !glide_on && !hop && !smooth && !rotary && !path.preserve_points && this->conformal_keep_primed(path.role(), next, &path);
     if (!glide_on && !hop) {
         if (!m_conformal_primed)
             gcode += this->wipe_conformal_path();
         m_conformal_on_bead = true;
+    }
+    if (smooth) {
+        constexpr double SmoothSpeed = 40.;
+        gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_Start) + "\n";
+        for (const Point3 &p : path.smooth_after) {
+            const Vec2d xy = this->point_to_gcode(p.to_point());
+            gcode += m_writer.travel_to_pose({ Vec3d(xy.x(), xy.y(), m_nominal_z + unscale<double>(p.z())), Vec3d::UnitZ() }, "smooth the ring tips", SmoothSpeed);
+        }
+        gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_End) + "\n";
+        this->set_last_pos(path.smooth_after.back().to_point());
     }
     gcode += m_writer.end_inverse_time();
     if (rotary) {
@@ -11470,6 +11499,14 @@ void GCode::emit_conformal_moves(std::string &gcode, const ExtrusionPathConforma
     params.condition.target_length = std::max(0.15, params.nominal_speed / params.limits.segment_rate);
     if (Nonplanar::full_orientation(m_config) && path.role() != erExternalPerimeter && path.role() != erOverhangPerimeter)
         params.limits.segment_rate = 0.;
+    if (m_conformal_ring) {
+        params.ramp_length = 0.;
+        params.open_end    = !m_conformal_last_ring;
+        if (m_conformal_last_ring) {
+            params.taper_length = EndTaper;
+            params.coast_length = EndCoast;
+        }
+    }
     if (path.preserve_points) {
         params.condition.target_length = 0.;
         params.preserve_points = true;
@@ -11518,6 +11555,31 @@ void GCode::emit_conformal_moves(std::string &gcode, const ExtrusionPathConforma
                     out[i] = std::min(out[i], double(sections.speed(hang[i] * path.width, original)));
             return out;
         };
+    }
+    if (m_conformal_ring && role == erTopSolidInfill) {
+        static constexpr double PrimeSpeed = 20., LeadSpeed = 40., LeadLength = 10., TipSpeed = 60.;
+        if (m_conformal_ramp)
+            m_conformal_lead = RingPrime + LeadLength;
+        params.speed_caps = [&path, lead = m_conformal_lead, original = speed, slow = std::min<double>(speed, NOZZLE_CONFIG(outer_wall_speed)),
+                             caps = std::move(params.speed_caps)](const std::vector<ConformalPoint> &points) {
+            std::vector<double> out  = caps ? caps(points) :
+                                              std::vector<double>(points.size() < 2 ? 0 : points.size() - 1, std::numeric_limits<double>::infinity());
+            double              left = lead;
+            for (size_t i = 0; i < out.size(); ++i) {
+                if (left > LeadLength + 0.01)
+                    out[i] = std::min(out[i], PrimeSpeed);
+                else if (left > 0.01)
+                    out[i] = std::min(out[i], LeadSpeed);
+                left -= (points[i + 1].pose.tip - points[i].pose.tip).norm();
+                const double press = std::min(1., (0.5 * double(points[i].width + points[i + 1].width) - path.width) / RingPress);
+                if (press < -0.5 && points[i].width > 0.f && points[i + 1].width > 0.f)
+                    out[i] = std::min(out[i], TipSpeed);
+                if (press > 0.01 && slow > 0.)
+                    out[i] = std::min(out[i], original + press * (slow - original));
+            }
+            return out;
+        };
+        m_conformal_lead = std::max(0., m_conformal_lead - unscale<double>(path.polyline.length()));
     }
     double overhang_from = 2.;
     if (overhang_road && FILAMENT_CONFIG(enable_overhang_bridge_fan) && role != erBridgeInfill && role != erOverhangPerimeter)

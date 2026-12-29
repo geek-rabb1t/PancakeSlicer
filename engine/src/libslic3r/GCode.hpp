@@ -890,6 +890,9 @@ protected:
     const ExtrusionPathConformal          *m_conformal_prev{ nullptr };
     bool                                   m_conformal_ramp{ false };
     bool                                   m_conformal_open_end{ false };
+    bool                                   m_conformal_ring{ false };
+    bool                                   m_conformal_last_ring{ false };
+    double                                 m_conformal_lead{ 0. };
     bool                                   m_conformal_scored{ false };
     bool                                   m_conformal_next_hold{ false };
     bool                                   m_ordered_plan_layer{ false };

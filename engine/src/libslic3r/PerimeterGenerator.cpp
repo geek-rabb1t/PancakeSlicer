@@ -2105,10 +2105,10 @@ void PerimeterGenerator::process_classic()
         coord_t top_infill_peri_overlap = 0;
         if (inset > 0) {
             if(this->layer_id == 0 || this->upper_slices == nullptr){
-                infill_peri_overlap = coord_t(scale_(this->config->top_bottom_infill_wall_overlap.get_abs_value(unscale<double>(inset + solid_infill_spacing / 2))));
+                infill_peri_overlap = coord_t(scale_(this->top_bottom_overlap(unscale<double>(inset + solid_infill_spacing / 2))));
             }else{
                 infill_peri_overlap = coord_t(scale_(this->config->infill_wall_overlap.get_abs_value(unscale<double>(inset + solid_infill_spacing / 2))));
-                top_infill_peri_overlap = coord_t(scale_(this->config->top_bottom_infill_wall_overlap.get_abs_value(unscale<double>(inset + solid_infill_spacing / 2))));
+                top_infill_peri_overlap = coord_t(scale_(this->top_bottom_overlap(unscale<double>(inset + solid_infill_spacing / 2))));
             }
             inset -= infill_peri_overlap;
         }
@@ -2956,9 +2956,9 @@ void PerimeterGenerator::process_arachne()
             perimeter_spacing;
         coord_t top_inset = inset;
         
-        top_inset = coord_t(scale_(this->config->top_bottom_infill_wall_overlap.get_abs_value(unscale<double>(inset))));
+        top_inset = coord_t(scale_(this->top_bottom_overlap(unscale<double>(inset))));
         if(is_topmost_layer || is_bottom_layer)
-            inset = coord_t(scale_(this->config->top_bottom_infill_wall_overlap.get_abs_value(unscale<double>(inset))));
+            inset = coord_t(scale_(this->top_bottom_overlap(unscale<double>(inset))));
         else
             inset = coord_t(scale_(this->config->infill_wall_overlap.get_abs_value(unscale<double>(inset))));
         

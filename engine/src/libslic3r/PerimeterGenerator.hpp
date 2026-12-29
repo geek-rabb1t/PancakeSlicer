@@ -90,6 +90,7 @@ public:
     const ExPolygons            *lower_slices;
     double                       layer_height;
     double                       top_width_scale = 1.;
+    double                       max_top_overlap = 100.;
     int                          layer_id;
     coordf_t                     slice_z;
     Flow                         perimeter_flow;
@@ -158,6 +159,11 @@ public:
     Polygons    lower_slices_polygons() const { return m_lower_slices_polygons; }
     ExPolygons  printable_slices(const ExPolygons &slices) const;
     bool        outer_walls_first_for_brim() const;
+    double      top_bottom_overlap(double width) const
+    {
+        const double overlap = this->config->top_bottom_infill_wall_overlap.get_abs_value(width);
+        return this->layer_id > 0 ? std::min(overlap, 0.01 * this->max_top_overlap * width) : overlap;
+    }
 
 private:
     std::vector<Polygons>     generate_lower_polygons_series(float width);

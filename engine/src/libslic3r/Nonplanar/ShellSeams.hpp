@@ -29,6 +29,8 @@ struct FlowShape
 constexpr double StartRamp = 1.;
 constexpr double EndTaper  = 0.5;
 constexpr double EndCoast  = 0.5;
+constexpr double RingPrime = 0.8;
+constexpr double RingPress = 0.04;
 constexpr double CoastMinRun    = 5.;
 constexpr double SoftTaperFloor = 0.02;
 
@@ -37,7 +39,8 @@ std::vector<ConformalPoint> shape_runs(const std::vector<ConformalPoint> &points
 
 constexpr double StartTuck = 2.;
 void orient_free_roads(std::vector<const ExtrusionPathConformal *> &order, std::vector<ExtrusionPathConformal> &storage,
-                       double min_rise = 0.1, bool chain_inside = false);
+                       double min_rise = 0.1, bool chain_inside = false,
+                       const std::function<bool(const ExtrusionPathConformal &)> &keep = {});
 
 void order_pass_roads(std::vector<const ExtrusionPathConformal *> &order, size_t begin, size_t end,
                       std::deque<ExtrusionPathConformal> &storage);

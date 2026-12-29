@@ -279,6 +279,8 @@ void LayerRegion::make_perimeters_generator(const SurfaceCollection &slices, con
         g.upper_slices_same_region = &this->layer()->upper_layer->get_region(region_id)->slices;
 
     g.layer_id              = (int)this->layer()->id();
+    if (this->layer()->object()->print()->spread_top_widths() && region_config.top_surface_pattern.value == ipConcentric)
+        g.max_top_overlap = 0.;
     if (const PrintObject *object = this->layer()->object();
         Nonplanar::oneshot_requested(*object) && !(object->oneshot_state() && object->oneshot_state()->field_path()) &&
         object_config.layer_height.value > 0.)
