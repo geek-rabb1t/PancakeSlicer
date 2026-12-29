@@ -103,6 +103,7 @@ var apiGroups = []apiGroup{
 		{"dryFilament", "Start or stop AMS drying"},
 		{"refreshAMS", "Read AMS trays now"},
 		{"readCFSFilaments", "Filament loaded in a Creality CFS"},
+		{"readQidiBoxFilaments", "Filament loaded in a QIDI Box"},
 		{"listCameras", "Cameras on a printer"},
 		{"cameraStream", "Live camera video"},
 		{"jobThumbnail", "Picture of the print that's running"},

@@ -75,7 +75,11 @@ type cameraView struct {
 }
 
 type cfsView struct {
-	Slots []crealityCFSSlot `json:"slots"`
+	Slots []spoolSlot `json:"slots"`
+}
+
+type qidiBoxView struct {
+	Slots []spoolSlot `json:"slots"`
 }
 
 type trayView struct {

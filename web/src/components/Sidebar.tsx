@@ -104,12 +104,18 @@ function crealitySlotCapacity(s: State) {
 function SlotRows() {
   const printer = useStore(printerRecord), slots = (printer?.slots ?? []).map((slot) => slot.filament);
   const cfsSlots = useStore(crealitySlotCapacity);
+  const unit = useStore(s => {
+    const status = s.printerConnections.status[s.printer];
+    if (!s.printerConnections.live || !status?.online) return null;
+    return cfsSlots > 0 ? 'cfs' : status.qidi_box_connected ? 'qidi' : null;
+  });
+  const unitName = unit === 'qidi' ? 'QIDI Box' : 'CFS';
   const [syncing, setSyncing] = useState(false);
-  const syncCFS = async () => {
-    if (!printer || syncing) return;
+  const syncSpools = async () => {
+    if (!printer || !unit || syncing) return;
     setSyncing(true);
-    try { await (await import('../printers/creality-cfs')).syncCrealityFilaments(printer.id); }
-    catch (error) { await messageDialog('Sync from CFS', error instanceof Error ? error.message : String(error)); }
+    try { await (await import('../printers/spool-sync')).syncSpoolFilaments(printer.id, unit); }
+    catch (error) { await messageDialog(`Sync from ${unitName}`, error instanceof Error ? error.message : String(error)); }
     finally { setSyncing(false); }
   };
   const mixes = useStore(slotMixes), physical = Math.max(1, slots.length), total = physical + Object.keys(mixes).length;
@@ -169,7 +175,7 @@ function SlotRows() {
   const r = reportOf(at), note = mix ? null : noteOf(at), loaded = loadedColour(at), held = awaiting && !mix && (bootSlots ? bootSlots[at]?.report : true);
   const report = mix ? '' : r ? reportText(r).replace(/^Printer: /, '').replace(/^empty\b/, 'Empty') : 'Empty';
   return <div ref={group} className="rail-slots" role="group" aria-label="Slots" style={kept ? { minHeight: kept } : undefined} data-kept={kept ? '' : undefined}><ProjectSlotsChoice/>
-    {cfsSlots > 0 && <div className="rail-edit-row"><button type="button" className="btn" style={{ gridColumn: '1 / -1', justifySelf: 'start' }} disabled={syncing} onClick={() => void syncCFS()}>{syncing ? 'Reading CFS…' : 'Sync from CFS'}</button></div>}
+    {unit && <div className="rail-edit-row"><button type="button" className="btn" style={{ gridColumn: '1 / -1', justifySelf: 'start' }} disabled={syncing} onClick={() => void syncSpools()}>{syncing ? `Reading ${unitName}…` : `Sync from ${unitName}`}</button></div>}
     <div className="rail-tiles" data-live={live ? '' : undefined} onKeyDown={move}>
       {groups.map((g, k) => <div key={k} className="rail-tile-group">
         {lanes && <span className="rail-tile-lane">{g.label || '\u00a0'}</span>}

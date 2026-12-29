@@ -128,6 +128,7 @@ func apiOperations() []apiOperation {
 		}{}, commandResult{}, ""},
 		{"get", "/printer-connections/{printer}/camera", "listCameras", nil, cameraView{}, ""},
 		{"get", "/printer-connections/{printer}/cfs", "readCFSFilaments", nil, cfsView{}, ""},
+		{"get", "/printer-connections/{printer}/qidi-box", "readQidiBoxFilaments", nil, qidiBoxView{}, ""},
 		{"get", "/printer-connections/{printer}/camera/{camera}", "cameraStream", nil, nil, "multipart/x-mixed-replace"},
 		{"get", "/printer-connections/{printer}/job-thumbnail", "jobThumbnail", nil, nil, "image/png"},
 		{"post", "/printer-connections/{printer}/ams", "refreshAMS", nil, trayView{}, ""},
