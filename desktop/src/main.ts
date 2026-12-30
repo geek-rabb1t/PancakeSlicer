@@ -41,6 +41,7 @@ let serving: Promise<{ origin: string; session: string }>;
 let quitting = false;
 let quitReady = false;
 let closing = false;
+let relaunching = false;
 let deviceUi: { origin: string; apiOrigin: string; sockets: string[] } | null = null;
 
 interface ShellState { theme: 'dark' | 'light'; canvas?: 'dark' | 'light'; width?: string; railHidden?: boolean; layout?: unknown }
@@ -120,6 +121,7 @@ if (!app.requestSingleInstanceLock()) {
   if (MAC) app.on('open-file', (e, file) => {
     e.preventDefault();
     queueLaunchArguments([file], process.cwd());
+    showWindow();
   });
   serving = startEngine();
   void serving.catch(() => {});
@@ -165,8 +167,12 @@ async function readLaunchModels(after: number) {
         total += data.byteLength;
         files.push({ index, name: path.basename(file), data, lastModified: stat.mtimeMs });
       } finally { await handle.close(); }
-    } catch (e) { errors.push(`${file}: ${e instanceof Error ? e.message : String(e)}`); }
+    } catch (e) {
+      paths.delete(index);
+      errors.push(`${file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
+  if (!paths.size) launchModels.delete(id);
   if (errors.length) dialog.showErrorBox('PancakeSlicer', `Oops! Some model files couldn\'t be opened.\n${errors.join('\n')}`);
   return { id, files };
 }
@@ -289,8 +295,10 @@ function probePort(port: number): Promise<number> {
 }
 
 function engineEnv(engine: string): NodeJS.ProcessEnv {
-  const lib = path.join(engine, 'lib');
-  return process.platform === 'linux' && fs.existsSync(lib) ? { ...process.env, LD_LIBRARY_PATH: [lib, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } : { ...process.env };
+  const env = { ...process.env }, lib = path.join(engine, 'lib');
+  if (process.platform === 'linux' && fs.existsSync(lib)) env.LD_LIBRARY_PATH = [lib, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  if (MAC) env.PATH = [env.PATH, '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':');
+  return env;
 }
 
 async function startEngine() {
@@ -351,6 +359,7 @@ async function startServer(custom: string): Promise<{ origin: string; session: s
   env.ORCA_WEB_SUPPORT_FINS_NODE = process.execPath;
   env.ORCA_WEB_SUPPORT_FINS_CLI = path.join(engine, 'support-fins', 'support-fins.mjs');
   env.ORCA_WEB_SUPPORT_FINS_ELECTRON = '1';
+  if (!WINDOWS) env.ORCA_DESKTOP_PARENT_PIPE = '1';
 
   let lastError = '';
   const executable = path.join(engine, `orca-webapp-server${EXE}`);
@@ -365,7 +374,7 @@ async function startServer(custom: string): Promise<{ origin: string; session: s
     '--job-root', path.join(data, 'jobs'),
   ];
   const child = spawn(WINDOWS ? path.join(engine, SERVER_GUARD) : executable, WINDOWS ? [executable, ...args] : args,
-    { env, stdio: [WINDOWS ? 'pipe' : 'ignore', log, log], windowsHide: true });
+    { env, stdio: ['pipe', log, log], windowsHide: true });
   fs.closeSync(log);
   server = child;
   child.stdin?.on('error', () => {});
@@ -408,7 +417,7 @@ function stopServer(): Promise<void> {
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   if (WINDOWS) child.stdin?.end();
   else child.kill('SIGTERM');
-  const timer = setTimeout(() => child.kill('SIGKILL'), WINDOWS ? 6000 : 3000);
+  const timer = setTimeout(() => child.kill('SIGKILL'), WINDOWS ? 6000 : 10000);
   stoppingServer = exited.finally(() => clearTimeout(timer));
   return stoppingServer;
 }
@@ -423,6 +432,7 @@ async function fail(message: string) {
 
 
 function send(command: string) {
+  if (!win?.isVisible()) showWindow();
   if (command === 'open' || command === 'import' || command === 'export-gcode' || command === 'export-3mf') {
 
     void win?.webContents.executeJavaScript(
@@ -615,7 +625,11 @@ async function installCliFromMenu() {
 }
 
 function showWindow() {
-  if (!win || closing) return;
+  if (!closing) revealWindow();
+}
+
+function revealWindow() {
+  if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -667,7 +681,7 @@ function settingsIpc() {
   });
   ipcMain.handle('orca-desktop:restart', (e) => {
     fromApp(e);
-    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : undefined);
+    relaunching = true;
     app.quit();
   });
 }
@@ -775,7 +789,7 @@ function restrictNetwork(target: Electron.Session, appContents?: Electron.WebCon
     if (fromPrinter) {
       const http = deviceHttpUrl(details.url);
       const allow = resourceType !== 'mainFrame' && (http?.origin === selected.origin
-        || (resourceType === 'xhr' && http?.origin === selected.apiOrigin)
+        || (['xhr', 'image'].includes(resourceType) && http?.origin === selected.apiOrigin)
         || (resourceType === 'webSocket' && selected.sockets.includes(url.origin))
         || url.protocol === 'data:' || (url.protocol === 'blob:' && url.origin === selected.origin));
       callback({ cancel: !allow });
@@ -801,7 +815,8 @@ function restrictNetwork(target: Electron.Session, appContents?: Electron.WebCon
     const headers = { ...details.responseHeaders };
     const key = Object.keys(headers).find((name) => name.toLowerCase() === 'content-security-policy') ?? 'Content-Security-Policy';
     const endpoints = [...new Set([selected.origin, selected.apiOrigin, ...selected.sockets])];
-    headers[key] = [...(headers[key] ?? []), `connect-src ${endpoints.join(' ')}; frame-src 'self'; form-action 'self'; object-src 'none'; frame-ancestors ${origin} 'self'`];
+    const own = (headers[key] ?? []).map((policy) => policy.replace(/frame-ancestors[^;,]*/gi, ''));
+    headers[key] = [...own, `connect-src ${endpoints.join(' ')}; frame-src 'self'; form-action 'self'; object-src 'none'; frame-ancestors ${origin} 'self'`];
     callback({ responseHeaders: headers });
   });
   target.setPermissionCheckHandler((_contents, _permission, requestingOrigin, details) =>
@@ -821,9 +836,9 @@ function loadShellState(): ShellState {
 }
 
 async function saveShellState(contents: Electron.WebContents) {
-  const state = await contents.executeJavaScript(`({ theme: document.documentElement.dataset.theme, canvas: document.documentElement.dataset.canvas, width: document.querySelector('.app')?.style.getPropertyValue('--user-rail-width') || undefined,
+  const state = await contents.mainFrame.executeJavaScript(`document.querySelector('.app:not(.shell)') && ({ theme: document.documentElement.dataset.theme, canvas: document.documentElement.dataset.canvas, width: document.querySelector('.app')?.style.getPropertyValue('--user-rail-width') || undefined,
     railHidden: !!document.querySelector('.main.sidebar-hidden'), layout: JSON.parse(localStorage.getItem('pancake.rail-layout.v2') ?? 'null') ?? undefined })`);
-  await fs.promises.writeFile(shellStatePath(), JSON.stringify(state), { mode: 0o600 });
+  if (state) await fs.promises.writeFile(shellStatePath(), JSON.stringify(state), { mode: 0o600 });
 }
 
 const canvasColor = (state: ShellState) => (state.canvas ?? state.theme) === 'light' ? '#e0e0e0' : '#2a2a2a';
@@ -952,42 +967,65 @@ process.on('SIGINT', () => app.quit());
 
 
 let closingSince = 0;
+let stopWaiting: (() => void) | null = null;
+let asking = false;
+
+async function savePage(): Promise<string> {
+  const contents = win?.webContents;
+  if (!origin || !contents || contents.isDestroyed() || contents.isCrashed() || new URL(contents.getURL() || 'about:blank').origin !== origin) return '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const waited = new Promise<string>((resolve) => {
+      stopWaiting = () => resolve('PancakeSlicer is still saving your latest changes.');
+      timer = setTimeout(stopWaiting, 10000);
+    });
+    const saved = Promise.all([contents.mainFrame.executeJavaScript('window.orcaDesktop?.flushBeforeClose?.()'), saveShellState(contents).catch(console.error)]);
+    return await Promise.race([saved.then(([problem]) => problem as string | undefined ?? ''), waited]);
+  } catch (e) {
+    return String(e);
+  } finally {
+    stopWaiting = null;
+    clearTimeout(timer);
+  }
+}
+
+async function quitAnyway(problem: string): Promise<boolean> {
+  asking = true;
+  win?.setEnabled(true);
+  revealWindow();
+  const question = { type: 'warning' as const, message: 'Quit without saving?', detail: `${problem}\n\nIf you quit now, unsaved changes are lost.`,
+    buttons: ['Keep open', 'Quit anyway'], defaultId: 0, cancelId: 0 };
+  const { response } = await (win ? dialog.showMessageBox(win, question) : dialog.showMessageBox(question));
+  asking = false;
+  return response === 1;
+}
 
 async function prepareQuit() {
   if (closing) {
-    if (Date.now() - closingSince > 2000) { await stopServer(); app.exit(0); }
+    if (asking || Date.now() - closingSince < 2000) return;
+    if (stopWaiting) stopWaiting();
+    else { await stopServer(); app.exit(0); }
     return;
   }
   closing = true;
   closingSince = Date.now();
   quitting = true;
   win?.setEnabled(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const flush = async () => {
-      const contents = win?.webContents;
-      if (origin && contents && !contents.isDestroyed() && !contents.isCrashed() && new URL(contents.getURL() || 'about:blank').origin === origin)
-        await Promise.all([contents.executeJavaScript('window.orcaDesktop?.flushBeforeClose?.()'), saveShellState(contents).catch(console.error)]);
-    };
-    const finished = await Promise.race([
-      flush().then(() => true),
-      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), 10000); }),
-    ]);
-
-
-    if (!finished) throw new Error('Still saving your work! We\'ll keep the window open for a moment—try closing it again once saving finishes.');
-    win?.hide();
-    await win?.loadURL('about:blank').catch(() => {});
-    clearLocalConnection();
-    await stopServer();
-    quitReady = true;
-    app.quit();
-  } catch (e) {
+  const problem = await savePage();
+  if (problem) {
     quitting = false;
-    closing = false;
-    win?.setEnabled(true);
-    dialog.showErrorBox('PancakeSlicer', e instanceof Error ? e.message : String(e));
-  } finally {
-    if (timer) clearTimeout(timer);
+    if (!await quitAnyway(problem)) {
+      closing = relaunching = false;
+      return;
+    }
+    quitting = true;
   }
+  win?.hide();
+  if (!problem) await win?.loadURL('about:blank').catch(() => {});
+  clearLocalConnection();
+  await stopServer();
+  if (relaunching) app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1).filter((arg) => !LAUNCH_MODEL.test(arg)) });
+  if (problem) return app.exit(0);
+  quitReady = true;
+  app.quit();
 }

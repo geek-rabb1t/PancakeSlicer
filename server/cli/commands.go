@@ -44,6 +44,7 @@ tray=N=TRAY...          tray for a filament, such as 1=ams0.2
 ifs-slot=TOOL=SLOT...   Flashforge IFS slot for a tool
 ifs                     use the Flashforge IFS
 override=SLOT...        send even though this slot holds another filament
+accept=TEXT...          send despite a pre-flight error, worded as in the refusal
 no-wait                 return once the upload starts
 wait                    wait for the upload to finish (default)`
 

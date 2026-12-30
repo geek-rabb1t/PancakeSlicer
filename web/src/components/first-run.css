@@ -18,7 +18,9 @@
 
 :root.orca-parity[data-nudge='slice'] .tabbar-actions > .btn-primary:not(:disabled) { outline: 2px solid var(--accent); outline-offset: 2px; }
 :where(.orca-parity) .fr-preview { z-index: 60; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-2); background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-3); box-shadow: var(--shadow-pop); }
-:where(.orca-parity) .sample-preview { width: 160px; height: 120px; background: 0 0 / 3840px 120px no-repeat; }
+:where(.orca-parity) .sample-preview { width: 160px; height: 120px; background: 0 0 / 3840px 120px no-repeat; filter: grayscale(1) brightness(1.2); }
+@keyframes fr-turn { to { background-position: -3840px 0; } }
+@media (prefers-reduced-motion: no-preference) { :where(.orca-parity) .sample-preview { animation: fr-turn 6s steps(24) infinite; } }
 :where(.orca-parity) .fr-preview .seg.slant-seg { --h-control: var(--h-compact); align-self: stretch; display: flex; }
 :where(.orca-parity) .fr-preview .seg.slant-seg > button { flex: 1; padding: 0 var(--s-2); font: var(--t-small); font-variant-numeric: tabular-nums; }
 :where(.orca-parity) .fr-preview .seg.slant-seg > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

@@ -3,7 +3,7 @@ import type { FeedUnit } from '../printers/feeds';
 import type { ScaleRow } from './auto-rules';
 import type { SpeedModel } from './speed-rules';
 
-export const LIBRARY_SCHEMA = 15;
+export const LIBRARY_SCHEMA = 16;
 
 export interface ArchivedMark { at: number; operationId: string }
 interface RecordBase { id: string; name: string; revision: number; archived?: ArchivedMark; edited?: string }

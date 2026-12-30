@@ -135,6 +135,7 @@
 #include <stdio.h>
 #include <tbb/global_control.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_for_each.h>
 #include <tbb/parallel_pipeline.h>
 #include <tbb/scalable_allocator.h>
 #ifdef _WIN32
@@ -1265,28 +1266,52 @@ indexed_triangle_set plate_mesh(const Model &model)
 
 indexed_triangle_set plate_thumbnail_mesh(const Model &model, std::vector<int> &filaments)
 {
-    indexed_triangle_set out;
+    struct Part
+    {
+        const indexed_triangle_set *mesh;
+        const ModelVolume          *volume;
+        const ModelInstance        *instance;
+        int                         filament;
+    };
+    std::map<const ModelVolume *, std::vector<indexed_triangle_set>> painted;
     for (const ModelObject *object : model.objects)
-        for (const ModelVolume *volume : object->volumes) {
-            if (!volume->is_model_part())
-                continue;
-            std::vector<indexed_triangle_set> painted;
-            if (volume->mmu_segmentation_facets.empty())
-                painted.emplace_back(volume->mesh().its);
-            else
-                volume->mmu_segmentation_facets.get_facets(*volume, painted);
-            for (size_t i = 0; i < painted.size(); ++i) {
-                if (painted[i].indices.empty())
+        for (const ModelVolume *volume : object->volumes)
+            if (volume->is_model_part() && volume->is_mm_painted())
+                painted[volume];
+    tbb::parallel_for_each(painted.begin(), painted.end(), [](auto &entry) { entry.first->mmu_segmentation_facets.get_facets(*entry.first, entry.second); });
+    std::vector<Part>   parts;
+    std::vector<size_t> vertices{ 0 }, faces{ 0 };
+    const auto          add = [&](const Part &part) {
+        parts.emplace_back(part);
+        vertices.emplace_back(vertices.back() + part.mesh->vertices.size());
+        faces.emplace_back(faces.back() + part.mesh->indices.size());
+    };
+    for (const ModelObject *object : model.objects)
+        for (const ModelInstance *instance : object->instances)
+            for (const ModelVolume *volume : object->volumes) {
+                if (!volume->is_model_part())
                     continue;
-                its_transform(painted[i], volume->get_matrix(), true);
-                for (const ModelInstance *instance : object->instances) {
-                    indexed_triangle_set its = painted[i];
-                    its_transform(its, instance->get_matrix(), true);
-                    its_merge(out, its);
-                    filaments.resize(out.indices.size(), i == 0 ? volume->extruder_id() : int(i));
-                }
+                const auto colours = painted.find(volume);
+                if (colours == painted.end())
+                    add({ &volume->mesh().its, volume, instance, volume->extruder_id() });
+                else
+                    for (size_t i = 0; i < colours->second.size(); ++i)
+                        add({ &colours->second[i], volume, instance, i == 0 ? volume->extruder_id() : int(i) });
             }
-        }
+    indexed_triangle_set out;
+    out.vertices.resize(vertices.back());
+    out.indices.resize(faces.back());
+    filaments.resize(faces.back());
+    tbb::parallel_for(size_t(0), parts.size(), [&](size_t i) {
+        const Part          &part = parts[i];
+        indexed_triangle_set mesh = *part.mesh;
+        its_transform(mesh, part.volume->get_matrix(), true);
+        its_transform(mesh, part.instance->get_matrix(), true);
+        std::copy(mesh.vertices.begin(), mesh.vertices.end(), out.vertices.begin() + vertices[i]);
+        std::transform(mesh.indices.begin(), mesh.indices.end(), out.indices.begin() + faces[i],
+                       [first = int(vertices[i])](const stl_triangle_vertex_indices &face) { return stl_triangle_vertex_indices(face + Vec3i32::Constant(first)); });
+        std::fill(filaments.begin() + faces[i], filaments.begin() + faces[i + 1], part.filament);
+    });
     return out;
 }
 
@@ -4146,6 +4171,7 @@ int run_tool(int argc, char **argv, LiveSession *live)
 
         if (!args.flatten_catalog.empty()) { flatten_catalog(args); return 0; }
         DynamicPrintConfig config = slice_presets(args);
+        const DynamicPrintConfig profile = config;
         Model model;
         const bool project_input = boost::algorithm::iequals(fs::path(args.model).extension().string(), ".3mf");
         if (heads.valid() && (project_input || !args.plate.empty() || !args.project.empty() || !args.calib.empty()))
@@ -4281,6 +4307,9 @@ int run_tool(int argc, char **argv, LiveSession *live)
             if (full_config)
                 full_config->set_deserialize_strict(key, value);
         }
+        config.fill_nil(&profile);
+        if (full_config)
+            full_config->fill_nil(&profile);
         std::unique_ptr<NativeStep> native_step;
         bool bounds_only = false;
         if (args.native_step) {

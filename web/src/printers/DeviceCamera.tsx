@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon';
 import { Glyph } from '../components/Glyph';
 import { useStore } from '../state/store';
 import { connectionOf, type Camera } from './connections';
+import { WebRTCCamera } from './WebRTCCamera';
 
 type ManagedMediaSourceCtor = typeof MediaSource;
 
@@ -175,6 +176,7 @@ export function DeviceCamera({ printer, cover, light, lightLabel, cameraLabel, b
         {loading ? <p role="status">Connecting camera…</p>
           : !camera ? <p>No LAN camera set up</p>
           : camera.format === 'mjpeg' ? <MJPEGCamera key={`${camera.url}:${attempt}`} url={camera.url} onError={setError} onRatio={setRatio} />
+          : camera.format === 'webrtc' ? <WebRTCCamera key={`${camera.url}:${attempt}`} url={camera.url} onError={setError} onRatio={setRatio} />
           : <MP4Camera key={`${camera.url}:${attempt}`} url={camera.url} onError={setError} onRatio={setRatio} />}
       </div><div className="device-camera-toolbar">
         <span className="device-camera-label">{cameraLabel ?? camera?.name ?? 'Camera'}</span>

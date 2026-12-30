@@ -1,4 +1,4 @@
-.device-view[hidden] { display: none; }
+.device-view[hidden], .device-panel[hidden], .device-webui[hidden] { display: none; }
 .device-view { display: grid; grid-template-columns: 224px minmax(0, 1fr); flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); color: var(--ink); font: var(--t-body); }
 .device-view :is(h1,h2,h3,p) { margin: 0; }
 .device-view h1 { font: var(--t-title); }

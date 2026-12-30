@@ -368,6 +368,9 @@ func (c *call) options() (map[string]any, error) {
 	if v := c.list("override"); len(v) > 0 {
 		out["override"] = v
 	}
+	if v := c.list("accept"); len(v) > 0 {
+		out["accept"] = v
+	}
 	trays, err := c.trays("tray")
 	if err != nil {
 		return nil, err

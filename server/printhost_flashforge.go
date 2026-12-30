@@ -330,17 +330,18 @@ type flashforgeMapping struct {
 	SlotMaterialColor string `json:"slotMaterialColor"`
 }
 
-func flashforgeMappings(slots []flashforgeSlot, filaments []gcodeFilament, picks map[int]int) ([]flashforgeMapping, error) {
+func flashforgeMappings(slots []flashforgeSlot, filaments []gcodeFilament, picks map[int]int, override []string) ([]flashforgeMapping, error) {
 	picked := slices.ContainsFunc(filaments, func(f gcodeFilament) bool { return picks[f.tool] != 0 })
 	var out []flashforgeMapping
 	for _, f := range filaments {
 		pick := picks[f.tool]
+		anyMaterial := pick != 0 && slices.Contains(override, strconv.Itoa(f.tool+1))
 		r, g, b := flashforgeRGB(f.color)
 		var best *flashforgeSlot
 		bestDistance := 0
 		for i := range slots {
 			s := &slots[i]
-			if !s.loaded || s.id < 1 || s.id > 4 || pick != 0 && s.id != pick || f.material != "" && !strings.EqualFold(strings.TrimSpace(s.material), f.material) {
+			if !s.loaded || s.id < 1 || s.id > 4 || pick != 0 && s.id != pick || !anyMaterial && f.material != "" && !strings.EqualFold(strings.TrimSpace(s.material), f.material) {
 				continue
 			}
 			sr, sg, sb := flashforgeRGB(s.color)
@@ -390,7 +391,7 @@ func sendFlashforgeAPI(ctx context.Context, u *upload, name string) (string, err
 		if len(picks) > 0 && (err != nil || len(filaments) == 0) {
 			return "", errors.New("Couldn't read the print's filaments — reslice to pick IFS slots.")
 		}
-		mapped, err := flashforgeMappings(slots, filaments, picks)
+		mapped, err := flashforgeMappings(slots, filaments, picks, u.options.ifsOverride)
 		if err != nil {
 			return "", err
 		}

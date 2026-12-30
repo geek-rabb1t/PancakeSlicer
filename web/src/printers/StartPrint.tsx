@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, ModalBody, ModalFooter, ModalTitle } from '../components/Modal';
 import { noticeSend } from './sendOutcome';
-import { FilamentMap, PrinterTargets, PrintFacts, PrintThumb } from './PrintTargets';
+import { FaultNote, FilamentMap, PrinterTargets, PrintFacts, PrintThumb } from './PrintTargets';
 import { blocked, canQueue, matchState, materialText, noticeQueued, queuePrint, ready, startPrint, useMatches, type PrintSummary, type QueuedPrint, type TrayPicks } from './print-queue';
 import './printers.css';
 
@@ -15,6 +15,7 @@ export function StartPrint({ summary, item, printer, close }: PrintToStart & { c
   const { matches: all, error } = useMatches({ print: summary.id }, chosen, picks);
   const matches = all?.filter((m) => !item?.printer || m.printer === item.printer);
   const match = matches?.find((m) => m.printer === chosen) ?? (chosen === undefined ? matches?.find(ready) ?? matches?.[0] : undefined);
+  const fault = match?.problems.find((p) => p.code === 'gcode'), [accepted, accept] = useState('');
   const select = (next: string) => { choose(next); setPicks({}); setFailure(''); };
   const act = async (work: () => Promise<void>) => {
     setBusy(true); setFailure('');
@@ -36,13 +37,14 @@ export function StartPrint({ summary, item, printer, close }: PrintToStart & { c
       {match?.reports_filament && match.slots.length > 0 && <section className="send-section" aria-label="Filaments"><h3>Filaments</h3>
         <FilamentMap match={match} disabled={busy} onPick={(filament, tray) => setPicks((was) => ({ ...was, [filament]: tray }))} /></section>}
       {match && !match.reports_filament && match.slots.length > 0 && !blocked(match) && <p className="send-note">Load {materialText(summary.materials)} on {match.name}.</p>}
-      {match?.problems.map((p) => <div key={p.text} className="warning-text">{p.text}</div>)}
+      {match?.problems.filter((p) => p !== fault).map((p) => <div key={p.text} className="warning-text">{p.text}</div>)}
+      {fault && <FaultNote fault={fault} accepted={accepted} disabled={busy} onAccept={accept} />}
       {match?.idle && !blocked(match) && <p className="send-note">Take the last part off {match.name} before you start.</p>}
       {failure && <div role="alert" className="warning-text">{failure}</div>}
     </ModalBody>
     <ModalFooter>
       {!item && <button type="button" className="btn" disabled={busy || !match || !canQueue(match)} onClick={queue}>Add to queue</button>}
-      <button type="button" className="btn-primary" disabled={busy || !match?.idle || blocked(match)} onClick={start}>Bed cleared, start</button>
+      <button type="button" className="btn-primary" disabled={busy || !match?.idle || blocked(match) || !!fault && accepted !== fault.text} onClick={start}>Bed cleared, start</button>
     </ModalFooter>
   </Modal>;
 }

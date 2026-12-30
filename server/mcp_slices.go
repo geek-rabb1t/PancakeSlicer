@@ -798,7 +798,7 @@ func mcpSend(a *mcpAPI, in mcpArgs) (any, error) {
 	return a.follow(transfer, in.whole("wait_seconds", 20))
 }
 
-const mcpSendOptions = "filename, bed_leveling, flow_cali, timelapse, vibration_cali, trays {\"1\":\"ams0.2\"}, override [slot]"
+const mcpSendOptions = "filename, bed_leveling, flow_cali, timelapse, vibration_cali, trays {\"1\":\"ams0.2\"}, override [slot], accept [pre-flight error]"
 
 func mcpSliceTools() []mcpTool {
 	job := arg("job_id", "string", "Slice id", "required")

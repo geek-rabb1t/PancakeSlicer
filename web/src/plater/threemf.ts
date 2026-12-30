@@ -36,7 +36,12 @@ export interface ProjectItem {
 }
 
 export type ArchivePaint = Partial<Record<'support' | 'seam' | 'fuzzy' | 'color', Record<string, string>>>;
-const PAINT_ATTRS = [['support', 'paint_supports'], ['seam', 'paint_seam'], ['fuzzy', 'paint_fuzzy_skin'], ['color', 'paint_color']] as const;
+const PAINT_ATTRS = [
+  ['support', 'paint_supports', 'slic3rpe:custom_supports'],
+  ['seam', 'paint_seam', 'slic3rpe:custom_seam'],
+  ['fuzzy', 'paint_fuzzy_skin', 'slic3rpe:fuzzy_skin'],
+  ['color', 'paint_color', 'slic3rpe:mmu_segmentation'],
+] as const;
 
 interface Obj {
   name?: string;
@@ -116,8 +121,8 @@ function parseModel(text: string): { objects: Map<string, Obj>; build: { objecti
       const tText = body.slice(body.indexOf('<triangles', vEnd), body.indexOf('</triangles>', vEnd));
       const tris: number[] = [];
       for (const t of tText.matchAll(/<triangle\b([^>]*)\/?>/g)) {
-        if (t[1].includes('paint_')) for (const [kind, key] of PAINT_ATTRS) {
-          const value = attr(t[1], key);
+        if (t[1].includes('paint_') || t[1].includes('slic3rpe:')) for (const [kind, primary, fallback] of PAINT_ATTRS) {
+          const value = attr(t[1], primary) ?? attr(t[1], fallback);
           if (value) ((obj.paint ??= {})[kind] ??= {})[String(tris.length / 3)] = value;
         }
         const indices = ['v1', 'v2', 'v3'].map((key) => Number(attr(t[1], key)));

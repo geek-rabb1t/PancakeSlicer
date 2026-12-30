@@ -56,6 +56,7 @@ export class PreviewScene {
   private resizeObserver: ResizeObserver;
   private hostW = 0;
   private hostH = 0;
+  private hidden = false;
   private diffVisible = false;
   private bed: Bed | null = null;
   private bedKey = '';
@@ -136,8 +137,10 @@ export class PreviewScene {
 
   resize() {
     if (this.disposed) return;
+    const back = this.hidden;
     const w = (this.hostW = this.host.clientWidth), h = (this.hostH = this.host.clientHeight);
-    if (!w || !h) return;
+    this.hidden = !w || !h;
+    if (this.hidden) return;
     const size = this.renderer.getSize(new THREE.Vector2());
     const base = pixelRatio(w, h);
     if (base !== this.basePixelRatio || size.x !== w || size.y !== h) {
@@ -146,7 +149,10 @@ export class PreviewScene {
       this.renderer.setSize(w, h);
     }
     this.views.resize(w, h);
-    this.request();
+    if (!back) return this.request();
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.renderNow();
   }
 
   setBed(machine: PrinterPreset | undefined) {

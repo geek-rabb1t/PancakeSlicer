@@ -106,6 +106,7 @@ var apiGroups = []apiGroup{
 		{"readQidiBoxFilaments", "Filament loaded in a QIDI Box"},
 		{"listCameras", "Cameras on a printer"},
 		{"cameraStream", "Live camera video"},
+		{"negotiateCamera", "Start video from a camera that streams over WebRTC"},
 		{"jobThumbnail", "Picture of the print that's running"},
 		{"discoverPrinters", "Search the network for printers"},
 		{"testConnection", "Try a connection before saving it"},

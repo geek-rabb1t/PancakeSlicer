@@ -183,7 +183,7 @@ export function DynamicTab({ speedModel, speeds: firstSpeeds = {}, nozzleSpeeds,
     <div className="dyn-table-scroll"><table className="dyn-table">
       <thead><tr><th>Layer</th>{formulas.map((f) => <th key={f.keys.join()} className="n">{f.name}</th>)}<th className="n">Top shells</th></tr></thead>
       {NOZZLES.map((n) => {
-        const own = Math.abs(n - nozzle) < 1e-6, heights = heightsFor(n, own ? minHeight : Math.ceil(n * 0.25 / 0.04 - 1e-6) * 0.04, own ? maxHeight : undefined).filter((h) => h <= n * 0.75 + 1e-6), open = !folded.has(n);
+        const own = Math.abs(n - nozzle) < 1e-6, heights = heightsFor(n, own ? minHeight : Math.ceil(n * 0.25 / 0.04 - 1e-6) * 0.04, own ? maxHeight : undefined).filter((h) => h <= n * (own && maxHeight ? 1 : 0.75) + 1e-6), open = !folded.has(n);
         return <tbody key={n}>
           <tr className="dyn-nozzle"><th colSpan={formulas.length + 2}><button type="button" aria-expanded={open} onClick={() => setFolded(open ? new Set([...folded, n]) : new Set([...folded].filter((x) => x !== n)))}>{n} mm nozzle</button></th></tr>
           {open && heights.map((h) => <tr key={h} className={Math.abs(n - nozzle) < 1e-6 && Math.abs(h - height) < 1e-6 ? 'is-current' : undefined}>

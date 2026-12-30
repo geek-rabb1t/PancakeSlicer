@@ -351,7 +351,13 @@ export function startProjects(ready: Promise<unknown> = Promise.resolve()): Prom
   if (started) return started;
   followTabs();
   started = start(ready);
-  window.orcaDesktop?.onBeforeClose?.(async () => { await started; await flushProject(); await (await import('../saved-preferences')).flushSavedPreferences(); });
+  window.orcaDesktop?.onBeforeClose?.(async () => {
+    await started;
+    const writes = await Promise.allSettled([hasUnsavedProject() ? flushProject() : queue,
+      import('../profiles/library-writes').then((m) => m.flushLibraryWrites()), import('../saved-preferences').then((m) => m.flushSavedPreferences())]);
+    const failure = writes.find((w) => w.status === 'rejected');
+    if (failure) throw failure.reason;
+  });
   window.orcaDesktop?.onPendingSaves?.(async () => (hasUnsavedProject() ? 1 : 0)
     + ((await import('../saved-preferences')).savedPreferencesSnapshot().state === 'pending' ? 1 : 0));
   return started;

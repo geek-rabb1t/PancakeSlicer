@@ -12,6 +12,7 @@ export const feedOf = (model: string | undefined): Feed | undefined => model ? (
 
 export function unitsOf(feed: Feed, setup: Pick<SlotSide, 'units' | 'slots'>): FeedUnit[] {
   if (setup.units) return setup.units;
+  if (feed.external === 'exclusive' && setup.slots.some((slot) => slot.tray === 'ext')) return [];
   const externals = feed.external === 'perNozzle' ? feed.nozzles?.length ?? 1 : 1;
   const extra = feed.external === 'perNozzle' ? setup.slots.length - externals : setup.slots.length > 1 ? setup.slots.length : 0;
   return Array.from({ length: Math.min(feed.maxUnits, Math.ceil(Math.max(0, extra) / feed.slots)) }, () => ({ nozzle: 0 }));
@@ -32,9 +33,13 @@ export function slotPositions(feed: Feed, units: FeedUnit[]): SlotPosition[] {
   ].map((p) => ({ ...p, group: `${names[nozzle]} nozzle` })));
 }
 
+export const sharesExternal = (feed: Feed | undefined, setup: Pick<SlotSide, 'units' | 'slots'> | undefined): boolean =>
+  !!feed && !!setup && feed.external === 'exclusive' && !unitsOf(feed, setup).length;
+
 export function nextTray(printer: Pick<PrinterRecord, 'name' | 'model' | 'nozzles' | 'swap' | 'units'>, slots: readonly { tray?: string }[]): string | undefined {
   const feed = feedOf(printer.model);
   if (!feed || printer.swap === 'toolheads') return undefined;
+  if (sharesExternal(feed, { units: printer.units, slots })) return 'ext';
   const positions = slotPositions(feed, unitsOf(feed, { units: printer.units, slots })), held = new Set(slots.map((slot) => slot.tray));
   const free = positions.find((p) => !held.has(p.tray));
   if (!free) throw new Error(`${printer.name} doesn't have any free trays for another slot. Attach another ${feed.unit} unit on Device to add a slot!`);

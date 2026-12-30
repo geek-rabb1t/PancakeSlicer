@@ -7,7 +7,7 @@
 	"instantiation": "true",
 	"printer_model": "Prusa MINI",
 	"printer_variant": "0.25",
-	"default_print_profile": "0.12mm Smoothest tops @MINI 0.25",
+	"default_print_profile": "0.20mm Standard @MINI 0.25",
 	"nozzle_diameter": [
 		"0.25"
 	],

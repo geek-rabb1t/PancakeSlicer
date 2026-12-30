@@ -4,7 +4,7 @@ import { Skeleton } from './Skeleton';
 import { loadSource, noteViewerProgress, viewerFirstMoves, viewerReady, viewerError, scrubViewer } from '../flow/viewer';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { getState, printerPreset, setState, subscribeStore, toast, useStore } from '../state/store';
-import { layerOfMove, peekJump, setGcodeListener, setJumpListener, setLoadedStream, takeGcode, takeJump } from '../preview/jump';
+import { layerOfMove, peekJump, previewFile, setJumpListener, setLoadedStream, takeJump } from '../preview/jump';
 import { setCompareWanted, useCompareWanted, useStandardData } from '../compare';
 import { useMethods } from '../methods';
 import { computeRanges, drawMasks, mergeRanges, EXTENDED_VIEWS, hexToRgb, type ColorContext, type NonplanarColor, type Ranges, type ViewType, type Visibility } from '../preview/colors';
@@ -157,9 +157,7 @@ export function PreviewView() {
   const sceneRef = useRef<PreviewScene | null>(null);
   const [, bump] = useReducer((x: number) => x + 1, 0);
   const { gcodeWindow } = useViewOptions();
-  const [drop, setDrop] = useState<{ file: File; jobId?: string } | null>(null);
-  const dropped = drop?.jobId === job.id ? drop?.file : undefined;
-  const setDropped = (file: File) => setDrop({ file, jobId: getState().job.id });
+  const openedFile = useStore((s) => s.previewFile), dropped = openedFile?.file;
   const [extendTick, setExtendTick] = useState(0);
   const [data, setData] = useState<PreviewData | null>(current?.data ?? null);
   const [ui, setUi] = useState<PreviewUi>({
@@ -359,7 +357,6 @@ export function PreviewView() {
       if (live === handlers) live = null;
     };
   });
-  useEffect(() => setDrop((old) => old?.jobId === job.id ? old : null), [job.id]);
   useEffect(() => setEventMenu(null), [data]);
   useEffect(() => {
     const src = dropped ? { key: `file:${dropped.name}:${dropped.size}`, file: dropped } : source();
@@ -441,11 +438,11 @@ export function PreviewView() {
     setMovePos(move - data.layers[layer].first + 1);
   };
   useEffect(() => {
-    const f = takeGcode();
-    if (f) setDropped(f);
-    setGcodeListener((file) => setDropped(file));
-    return () => setGcodeListener(null);
-  }, []);
+    const opened = getState().previewFile;
+    if (!opened || current?.file !== opened.file || current.data !== data) return;
+    const ready = data.done && !data.error && data.loaded > 0 && /\.(gcode|gco|g|3mf)$/i.test(opened.file.name);
+    if (opened.ready !== ready) setState({ previewFile: { ...opened, ready } });
+  }, [openedFile, data, data?.done, data?.error]);
   const jumpToStop = (kind: StopKind, forward: boolean) => {
     if (!data?.done) return;
     const move = nextStop(previewStops(data)[kind], topFirst + pos - 1, forward);
@@ -617,7 +614,7 @@ export function PreviewView() {
         if (f && /\.(moves|bin|gz)$/i.test(f.name)) {
           e.preventDefault();
           e.stopPropagation();
-          setDropped(f);
+          previewFile(f);
         }
       }}
     >

@@ -207,6 +207,9 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
         return report;
     std::string     head_warning;
     report.head = resolve_head_envelope(print.config(), &head_warning).id;
+    if (head_warning.empty() && report.head == HeadLibrary::generic_conservative().id)
+        head_warning = _u8L("This printer doesn't have a print head profile yet, so curved moves were checked with a generic head. "
+                            "A real head can be bigger, so watch the first print.");
     for (const PrintObject *object : print.objects()) {
         const ConformalResult &conformal = object->conformal();
         const size_t  index = report.objects.size();
@@ -353,7 +356,14 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
                                                          "as one smooth surface!"),
                                                     out.name, int(std::round(out.stepped_top))) });
     }
-    const bool head_mattered = result.nonplanar || std::any_of(report.objects.begin(), report.objects.end(), [](const ReportObject &object) {
+    const bool level = std::all_of(print.objects().begin(), print.objects().end(), [](const PrintObject *object) {
+        const std::vector<ConformalPatch> &patches = object->conformal().patches;
+        return object->config().nonplanar_mode.value == NonplanarMode::SmoothMorph && !patches.empty() &&
+               std::all_of(patches.begin(), patches.end(), [](const ConformalPatch &patch) {
+                   return patch.z_max - patch.z_min < patch.shell_height * std::max(0, patch.shells - 1) + 0.01;
+               });
+    });
+    const bool head_mattered = (result.nonplanar && !level) || std::any_of(report.objects.begin(), report.objects.end(), [](const ReportObject &object) {
         const auto by_head = [](const std::string &limit) { return limit == "access" || limit == "hits"; };
         return by_head(object.planar_limit) || by_head(object.curved_tops.planar_limit);
     });

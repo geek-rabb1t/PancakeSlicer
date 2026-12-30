@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,7 @@ type hostPolicy struct {
 	prefixes []netip.Prefix
 	names    []string
 	ports    []uint16
+	pinned   bool
 }
 
 var deniedPrefixes = []netip.Prefix{
@@ -39,6 +41,21 @@ var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 var lanPrefixes = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"}
 
+func (c *Config) printerNetwork() string {
+	if len(c.PrinterHosts) == 0 || strings.TrimSpace(c.PrinterNetwork) == "off" {
+		return c.PrinterNetwork
+	}
+	return c.PrinterNetwork + "," + strings.Join(c.PrinterHosts, ",")
+}
+
+func (c *Config) printerPolicy(listen string) (*hostPolicy, error) {
+	hosts, err := parseHostPolicy(c.printerNetwork(), listen)
+	if hosts != nil {
+		hosts.pinned = c.Pins["printer_network"] != ""
+	}
+	return hosts, err
+}
+
 func parseHostPolicy(list, listen string) (*hostPolicy, error) {
 	switch strings.TrimSpace(list) {
 	case "off":
@@ -48,7 +65,9 @@ func parseHostPolicy(list, listen string) (*hostPolicy, error) {
 	}
 	h := &hostPolicy{}
 	for _, entry := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {
-		if entry == "lan" {
+		if entry == "localhost" {
+			h.prefixes = append(h.prefixes, netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"))
+		} else if entry == "lan" {
 			for _, p := range lanPrefixes {
 				h.prefixes = append(h.prefixes, netip.MustParsePrefix(p))
 			}
@@ -105,10 +124,22 @@ func (h *hostPolicy) String() string {
 
 var errHostRefused = errors.New("This server's network settings don't allow connecting to printers at that address.")
 
-type hostRefusal struct{ reason string }
+const notAllowed = "not in the allowed list"
 
-func (e *hostRefusal) Error() string { return errHostRefused.Error() }
+type hostRefusal struct{ reason, step string }
+
+func (e *hostRefusal) Error() string { return errHostRefused.Error() + e.step }
 func (e *hostRefusal) Unwrap() error { return errHostRefused }
+
+func (h *hostPolicy) step(reason string) string {
+	switch {
+	case reason != notAllowed && reason != "loopback":
+		return ""
+	case h.pinned || reason == "loopback" && !desktopRun():
+		return " Whoever runs this server can allow it with ORCA_WEB_PRINTER_NETWORK."
+	}
+	return " To allow it, add it in Settings, under Printers."
+}
 
 func hostURL(typed string) (*url.URL, error) {
 	typed = strings.TrimSpace(typed)
@@ -142,7 +173,7 @@ func (h *hostPolicy) resolve(ctx context.Context, u *url.URL) (netip.AddrPort, e
 	port := urlPort(u)
 	for _, own := range h.ports {
 		if port == own {
-			return netip.AddrPort{}, &hostRefusal{fmt.Sprintf("port %d is this service's own", port)}
+			return netip.AddrPort{}, &hostRefusal{reason: fmt.Sprintf("port %d is this service's own", port)}
 		}
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
@@ -162,10 +193,14 @@ func (h *hostPolicy) resolve(ctx context.Context, u *url.URL) (netip.AddrPort, e
 	}
 	for _, ip := range addrs {
 		if reason := h.check(ip.Unmap().WithZone(""), named); reason != "" {
-			return netip.AddrPort{}, &hostRefusal{fmt.Sprintf("%s resolves to %s: %s", host, ip, reason)}
+			return netip.AddrPort{}, &hostRefusal{fmt.Sprintf("%s resolves to %s: %s", host, ip, reason), h.step(reason)}
 		}
 	}
-	return netip.AddrPortFrom(addrs[0].Unmap().WithZone(""), port), nil
+	target := addrs[0]
+	if i := slices.IndexFunc(addrs, func(ip netip.Addr) bool { return ip.Unmap().Is4() }); i > 0 && target.IsLoopback() {
+		target = addrs[i]
+	}
+	return netip.AddrPortFrom(target.Unmap().WithZone(""), port), nil
 }
 
 func (h *hostPolicy) check(ip netip.Addr, named bool) string {
@@ -174,6 +209,9 @@ func (h *hostPolicy) check(ip netip.Addr, named bool) string {
 		if reason := denied(netip.AddrFrom4([4]byte(embedded[12:]))); reason != "" {
 			return "NAT64 of " + reason
 		}
+	}
+	if ip.IsLoopback() && slices.ContainsFunc(h.prefixes, func(p netip.Prefix) bool { return p.Addr().IsLoopback() && p.Contains(ip) }) {
+		return ""
 	}
 	if reason := denied(ip); reason != "" {
 		return reason
@@ -186,7 +224,7 @@ func (h *hostPolicy) check(ip netip.Addr, named bool) string {
 			return ""
 		}
 	}
-	return "not in the allowed list"
+	return notAllowed
 }
 
 func denied(ip netip.Addr) string {

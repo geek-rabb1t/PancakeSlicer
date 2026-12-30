@@ -390,6 +390,8 @@ bool read_words(const char *at, const char *end, Token &token)
             return true;
         const char key = *at++;
         double     value;
+        while (at < end && *at == ' ')
+            ++at;
         if (!letter(key) || !read_number(at, end, value) || (at < end && !blank(*at) && *at != ';' && (*at < 'A' || *at > 'Z')))
             return false;
         uint16_t given = 0;

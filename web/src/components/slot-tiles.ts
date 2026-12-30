@@ -35,7 +35,7 @@ export function slotName(printer: Setup | undefined, physical: number, i: number
   if (i >= physical) return `Mix ${i + 1}`;
   const feed = feedOf(printer?.model), t = printer?.slots[i]?.tray ?? '', names = feed?.nozzles ?? [''];
   if (!feed || !printer) return `Slot ${i + 1}`;
-  if (t === 'ext') return 'Ext';
+  if (t === 'ext') return printer.slots.filter((slot) => slot.tray === 'ext').length > 1 ? `Ext ${i + 1}` : 'Ext';
   if (t === 'ext.L' || t === 'ext.R') return names.length > 1 ? `Ext ${names[t === 'ext.L' ? 0 : 1].charAt(0)}` : 'Ext';
   const u = /^ams(\d+)\./.exec(t);
   return u && names.length > 1 ? `${names[unitsOf(feed, printer)[Number(u[1])]?.nozzle ?? 0]} ${i + 1}` : `Slot ${i + 1}`;

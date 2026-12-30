@@ -50,7 +50,7 @@ jobs:
               - '!engine/tests/fff_print/test_*'
               - '!**/*.md'
             package:
-              - '{engine/resources/**,engine/scripts/qualification/**,.github/workflows/{ci,release,release-platform}.yml,.github/scripts/build/{apt-install.sh,attach.sh,compare*,prebuilt.sh},desktop/scripts/{stage-ci,bundle-native-notices,compact-profiles}.py,deploy/Dockerfile,deploy/test.sh,server/Dockerfile}'
+              - '{engine/resources/**,engine/scripts/qualification/**,.github/workflows/{ci,release,release-platform}.yml,.github/scripts/build/{apt-install.sh,attach.sh,compare*,prebuilt.sh},desktop/{package,package-lock}.json,desktop/scripts/{after-pack.cjs,stage-ci.py,bundle-native-notices.py,compact-profiles.py},deploy/Dockerfile,deploy/test.sh,server/Dockerfile}'
               - '!**/*.md'
 
   web:

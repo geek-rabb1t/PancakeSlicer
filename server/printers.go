@@ -387,16 +387,16 @@ func (m *SendManager) keeps(option func(*Config) bool) bool {
 }
 
 func (m *SendManager) retune(before, after *Config) {
-	if before.PrinterNetwork != after.PrinterNetwork {
-		if err := m.moveNetwork(after.PrinterNetwork, m.cfg.Listen); err != nil {
+	if before.printerNetwork() != after.printerNetwork() {
+		if err := m.moveNetwork(after, m.cfg.Listen); err != nil {
 			log.Printf("printer connections: %v", err)
 		}
 	}
 	m.hub.changed()
 }
 
-func (m *SendManager) moveNetwork(network, listen string) error {
-	hosts, err := parseHostPolicy(network, listen)
+func (m *SendManager) moveNetwork(cfg *Config, listen string) error {
+	hosts, err := cfg.printerPolicy(listen)
 	if err != nil {
 		return err
 	}
@@ -571,19 +571,21 @@ func (s *Server) getSendPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 type sendBody struct {
-	Printer       string         `json:"printer"`
-	Start         *bool          `json:"start,omitempty"`
-	Filename      string         `json:"filename,omitempty"`
-	BedLeveling   *bool          `json:"bed_leveling,omitempty"`
-	FlowCali      bool           `json:"flow_cali,omitempty"`
-	Timelapse     bool           `json:"timelapse,omitempty"`
-	VibrationCali *bool          `json:"vibration_cali,omitempty"`
-	Override      []string       `json:"override,omitempty"`
-	FlashforgeIFS *bool          `json:"flashforge_ifs,omitempty"`
-	IFSSlots      map[int]int    `json:"ifs_slots,omitempty"`
-	QidiSlots     map[int]int    `json:"qidi_slots,omitempty"`
-	Trays         map[int]string `json:"trays,omitempty" doc:"Filament number to tray, such as {\"1\": \"ams0.2\"}"`
-	DryRun        bool           `json:"dry_run,omitempty" doc:"Check everything and return a preflight report without touching the printer"`
+	Printer        string         `json:"printer"`
+	Start          *bool          `json:"start,omitempty"`
+	Filename       string         `json:"filename,omitempty"`
+	BedLeveling    *bool          `json:"bed_leveling,omitempty"`
+	FlowCali       bool           `json:"flow_cali,omitempty"`
+	Timelapse      bool           `json:"timelapse,omitempty"`
+	VibrationCali  *bool          `json:"vibration_cali,omitempty"`
+	Override       []string       `json:"override,omitempty"`
+	Accept         []string       `json:"accept,omitempty" doc:"Pre-flight errors to send anyway, worded as in the refusal"`
+	ExternalChange *bool          `json:"external_change,omitempty" doc:"Pause at each color change to swap the external spool. On by default when filaments share it and the printer can"`
+	FlashforgeIFS  *bool          `json:"flashforge_ifs,omitempty"`
+	IFSSlots       map[int]int    `json:"ifs_slots,omitempty"`
+	QidiSlots      map[int]int    `json:"qidi_slots,omitempty"`
+	Trays          map[int]string `json:"trays,omitempty" doc:"Filament number to tray, such as {\"1\": \"ams0.2\"}"`
+	DryRun         bool           `json:"dry_run,omitempty" doc:"Check everything and return a preflight report without touching the printer"`
 }
 
 func (s *Server) sendJob(w http.ResponseWriter, r *http.Request) {
@@ -613,12 +615,13 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request) {
 }
 
 type readySend struct {
-	printer     *PrinterConfig
-	filename    string
-	start       bool
-	amsMapping  []int
-	amsMapping2 []bambuTrayAddress
-	plan        *sendPlan
+	printer        *PrinterConfig
+	filename       string
+	start          bool
+	externalChange bool
+	amsMapping     []int
+	amsMapping2    []bambuTrayAddress
+	plan           *sendPlan
 }
 
 func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request, j *Job, body sendBody) *readySend {
@@ -672,6 +675,20 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request, j *Job, bod
 	if s.refuseOtherModel(w, j, p) {
 		return nil
 	}
+	var fault string
+	var broken bool
+	if rec, err := s.printRecord(j); err == nil {
+		fault, broken = rec.Fault, rec.Broken
+	} else {
+		var record sliceRecord
+		if json.Unmarshal(j.Record(), &record) == nil {
+			fault, broken = record.Preflight.fault()
+		}
+	}
+	if fault != "" && (broken || !slices.Contains(body.Accept, fault)) {
+		fail(w, 409, map[bool]string{true: "print_incompatible", false: "print_mismatch"}[broken], fault)
+		return nil
+	}
 	if j.Request.Output != caps.output && !(j.Request.Output == "gcode" && !start) {
 		fail(w, 400, "needs_export_job_produced", caps.label, caps.output, j.Request.Output)
 		return nil
@@ -712,6 +729,13 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request, j *Job, bod
 			fail(w, 409, "topology_mismatch", err.Error())
 			return nil
 		}
+		pauses := status.ExternalChange && plan.sharesExternal()
+		if body.ExternalChange != nil && *body.ExternalChange && !pauses {
+			fail(w, 409, "external_change_unavailable", p.Name)
+			return nil
+		}
+		ready.externalChange = pauses && (body.ExternalChange == nil || *body.ExternalChange)
+		plan.addressExternal(v1, status.Trays)
 		ready.amsMapping, ready.amsMapping2, ready.plan = v0, v1, &plan
 	}
 	return ready
@@ -794,9 +818,9 @@ func (s *Server) startSend(w http.ResponseWriter, r *http.Request, j *Job, body 
 	m.queue.sending(queued, view.ID)
 	m.hub.changed()
 	audit(map[string]any{"event": "send_accepted", "job_id": j.ID, "printer": p.Printer, "kind": p.Kind, "client": client, "start_print": start, "bytes": f.Size()})
-	options := bambuOptions{bedLeveling: body.BedLeveling == nil && caps.bedLeveling || body.BedLeveling != nil && *body.BedLeveling, flowCali: body.FlowCali, timelapse: body.Timelapse, vibrationCali: body.VibrationCali == nil || *body.VibrationCali, amsMapping: amsMapping, amsMapping2: amsMapping2}
+	options := bambuOptions{bedLeveling: body.BedLeveling == nil && caps.bedLeveling || body.BedLeveling != nil && *body.BedLeveling, flowCali: body.FlowCali, timelapse: body.Timelapse, vibrationCali: body.VibrationCali == nil || *body.VibrationCali, externalChange: ready.externalChange, amsMapping: amsMapping, amsMapping2: amsMapping2}
 	options.flashforgeIFS = body.FlashforgeIFS
-	options.ifsSlots = body.IFSSlots
+	options.ifsSlots, options.ifsOverride = body.IFSSlots, body.Override
 	options.qidiSlots = body.QidiSlots
 	for _, t := range amsMapping {
 		options.useAMS = options.useAMS || t >= 0
@@ -864,11 +888,12 @@ func (u *upload) done() string {
 }
 
 type bambuOptions struct {
-	flashforgeIFS                                           *bool
-	ifsSlots, qidiSlots                                     map[int]int
-	bedLeveling, flowCali, timelapse, vibrationCali, useAMS bool
-	amsMapping                                              []int
-	amsMapping2                                             []bambuTrayAddress
+	flashforgeIFS                                                           *bool
+	ifsSlots, qidiSlots                                                     map[int]int
+	ifsOverride                                                             []string
+	bedLeveling, flowCali, timelapse, vibrationCali, useAMS, externalChange bool
+	amsMapping                                                              []int
+	amsMapping2                                                             []bambuTrayAddress
 }
 
 func (s *Server) runSend(ctx context.Context, stopTimeout context.CancelFunc, j *Job, t *Transfer, p *PrinterConfig, f storedFile, client string, options bambuOptions, resend bool) {

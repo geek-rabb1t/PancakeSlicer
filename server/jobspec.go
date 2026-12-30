@@ -327,6 +327,12 @@ func (s *Server) submitSpec(w http.ResponseWriter, r *http.Request, spec *SliceS
 		writeJSON(w, 422, libraryError{Message: err.Error(), Code: code, Recovery: "choose_profiles", Suggestions: suggestionsIn(err)})
 		return nil
 	}
+	if spec.Operation == "" && spec.Output != "3mf" {
+		if own, other := s.foreignStartCode(&req); other != "" {
+			fail(w, 422, "start_gcode_other_printer", own, other)
+			return nil
+		}
+	}
 	if spec.Arrange && (len(spec.Plate) > 0 || len(spec.Files) > 1 ||
 		len(spec.Files) == 1 && strings.EqualFold(filepath.Ext(spec.Files[0].Name), ".3mf")) {
 		req.IgnoredSettings = append(req.IgnoredSettings, "arrange")

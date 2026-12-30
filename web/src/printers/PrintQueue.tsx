@@ -22,7 +22,7 @@ function itemState(item: QueuedPrint, sent: number | undefined): { label: string
   return soon ? { label: `${soon.name}, ${duration(soon.remaining_s!)} left`, tone: 'printing' } : { label: matchState(fits[0]).label, tone: matchState(fits[0]).tone };
 }
 
-const startable = (item: QueuedPrint) => !item.transfer && !!item.summary?.reprintable && item.matches.some((m) => m.idle && (item.printer ? !blocked(m) : m.compatible));
+const startable = (item: QueuedPrint) => !item.transfer && !!item.summary?.reprintable && item.matches.some((m) => m.idle && !blocked(m) && (item.printer || m.compatible));
 
 export function QueuePanel({ queue, error }: { queue?: PrintQueue; error: string }) {
   const [starting, start] = useState<PrintToStart>(), [failure, setFailure] = useState(''), [pending, setPending] = useState('');

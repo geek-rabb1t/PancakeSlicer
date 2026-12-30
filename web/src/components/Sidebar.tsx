@@ -10,7 +10,7 @@ import { railWidthNow } from '../sidebar';
 import { SidebarSkeleton } from './SidebarSkeleton';
 import { toggleSidebar } from '../sidebar';
 import { SettingsSkeleton } from './SettingsSkeleton';
-import { feedOf, nozzleFor, unitsOf } from '../printers/feeds';
+import { feedOf, nozzleFor, sharesExternal, unitsOf } from '../printers/feeds';
 import { slotName, tileGroups } from './slot-tiles';
 import { inkOn } from './SlotChip';
 import { EMPTY_SLOT_COLOUR, slotColour } from '../profiles/filament-colour';
@@ -141,8 +141,8 @@ function SlotRows() {
   }, [unknown, printer?.id, slots.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = tileGroups(printer, physical, total), order = groups.flatMap((g) => g.slots), lanes = groups.some((g) => g.label);
   const name = slotName(printer, physical, at), feed = feedOf(printer?.model);
-  const machine = useStore(printerPreset), max = capacity(machine, cfsSlots), addable = !feed && max > 1 && slots.length < max;
-  const removable = !!mix || (!feed && slots.length > 1);
+  const machine = useStore(printerPreset), max = capacity(machine, cfsSlots), open = !feed || sharesExternal(feed, printer), addable = open && max > 1 && slots.length < max;
+  const removable = !!mix || (open && slots.length > 1);
   const loadedColour = (i: number) => { const r = reportOf(i); return r?.tray.type && /^#[\da-f]{6}/i.test(r.tray.colour) ? r.tray.colour.slice(0, 7).toUpperCase() : undefined; };
   const noteOf = (i: number) => {
     const r = reportOf(i), now = slots[i] ? materialNote(r?.tray.type ?? '', names[i], types[i]) : null, held = bootSlots?.[i]?.note;
@@ -214,10 +214,11 @@ function SlotMenu() {
   const cfsSlots = useStore(crealitySlotCapacity);
   const max = capacity(machine, cfsSlots), units = feed && record ? unitsOf(feed, record) : [];
   const attach = (next: { nozzle: number }[]) => record && feed && void import('../printers/device-slots').then(({ setUnits }) => setUnits(record.id, next, feed.unit)).catch((e: Error) => toast('sidebar_failed', { detail: e.message }));
-  const items: MenuEntry[] = !feed ? [
+  const own: MenuEntry[] = !feed || sharesExternal(feed, record) ? [
     ...(max > 1 && slots < max ? [{label: 'Add slot', action: addFilament}] : []),
     ...(slots > 1 ? [{label: `Remove slot ${slots}`, action: () => removeSlot(slots - 1)}] : []),
-  ] : connected ? [] : [
+  ] : [];
+  const items: MenuEntry[] = !feed || connected ? own : [...own,
     ...(units.length < feed.maxUnits ? [{label: `Attach ${feed.unit} (${feed.slots} slots)`, action: () => attach([...units, {nozzle: nozzleFor(feed, units)}])}] : []),
     ...(units.length > 0 ? [{label: units.length > 1 ? `Detach ${feed.unit} ${units.length}` : `Detach ${feed.unit}`, action: () => attach(units.slice(0, -1))}] : []),
   ];

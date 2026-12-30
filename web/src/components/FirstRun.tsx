@@ -21,16 +21,18 @@ const assets = import.meta.glob<string>('../samples/*.{drc,webp}', { eager: true
 type Variant = { slope?: number; file: string; model: string; preview: string };
 type SampleDef = { label: string; variants: Variant[] };
 const asset = (name: string) => assets[`../samples/${name}`];
+const single = (label: string, stem: string, title: string): SampleDef => ({
+  label, variants: [{ file: `${title}.drc`, model: asset(`${stem}.drc`), preview: asset(`${stem}.webp`) }],
+});
 const relief = (label: string, name: string, title: string, slopes: number[]): SampleDef => ({ label, variants: slopes.map((slope) => {
   const stem = `${name}${slope === 10 ? '' : `-${slope}`}`;
   return { slope, file: `${title} ${slope}°.drc`, model: asset(`${stem}.drc`), preview: asset(`${stem}.webp`) };
 }) });
 const SAMPLES: SampleDef[] = [
-  { label: 'Benchy', variants: [{ file: '3DBenchy.drc', model: asset('benchy.drc'), preview: asset('benchy.webp') }] },
+  single('Benchy', 'benchy', '3DBenchy'),
+  single('Bunny', 'bunny', 'Stanford Bunny'),
+  single('Cube', 'calibration_cube', 'XYZ Calibration Cube'),
   relief('Waves', 'serpentine_waves', 'Serpentine waves', [10, 15, 27, 43, 47]),
-  relief('Pyramids', 'four_pyramids', 'Four pyramids', [10, 15, 27, 43]),
-  relief('Ridges', 'chevron_ridges', 'Chevron ridges', [10, 15, 27, 43]),
-  relief('Ripples', 'ripple_cylinder', 'Ripple cylinder', [10, 15, 27, 43]),
   relief('Cylinder', 'wavy_cylinder', 'Wavy cylinder', [10, 15, 20, 27, 43]),
 ];
 const models = new Map<string, Promise<string>>();

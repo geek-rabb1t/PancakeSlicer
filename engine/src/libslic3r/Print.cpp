@@ -1845,6 +1845,28 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
         }
     }
 
+    const auto standstill = [](const std::vector<double> &speeds) {
+        return std::any_of(speeds.begin(), speeds.end(), [](double speed) { return !(speed > 0.); });
+    };
+    const auto needs_speed = [](const std::string &message, const char *opt_key) { return StringObjectException{ message, nullptr, opt_key }; };
+    if (standstill(m_config.travel_speed.values))
+        return needs_speed(L("The travel speed must be greater than 0."), "travel_speed");
+    if (std::any_of(m_config.initial_layer_travel_speed.values.begin(), m_config.initial_layer_travel_speed.values.end(),
+                    [](const FloatOrPercent &speed) { return !(speed.value > 0.); }))
+        return needs_speed(L("The first layer travel speed must be greater than 0."), "initial_layer_travel_speed");
+    if (standstill(m_config.initial_layer_speed.values))
+        return needs_speed(L("The first layer speed must be greater than 0."), "initial_layer_speed");
+    if (standstill(m_config.initial_layer_infill_speed.values))
+        return needs_speed(L("The first layer infill speed must be greater than 0."), "initial_layer_infill_speed");
+    for (const PrintRegion *region : m_print_regions)
+        if (standstill(region->config().bridge_speed.values))
+            return needs_speed(L("The bridge speed must be greater than 0."), "bridge_speed");
+    if (!m_config.use_firmware_retraction.value)
+        for (size_t i = 0; i < m_config.retraction_speed.size(); ++i)
+            if (!(m_config.retraction_speed.get_at(i) >= 0.5) &&
+                (m_config.retraction_length.get_at(i) > 0. || m_config.retract_length_toolchange.get_at(i) > 0.))
+                return needs_speed(L("The retraction speed must be greater than 0."), "retraction_speed");
+
     if (m_config.is_imex.value && !m_objects.empty()) {
         const std::string& parallel_mode = m_objects.front()->config().imex_parallel_mode.value;
         if (!parallel_mode.empty() && parallel_mode != kImexPrimaryMode) {

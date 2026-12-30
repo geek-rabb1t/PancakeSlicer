@@ -49,6 +49,13 @@ export function readPreflight(record: Record<string, unknown> | undefined): Pref
   return report && Array.isArray(report.findings) ? report : null;
 }
 
+export function preflightFault(record: Record<string, unknown> | undefined): { text: string; block: boolean } | undefined {
+  const findings = readPreflight(record)?.findings, broken = findings?.find((f) => f.code === 'malformed_move'), error = broken ?? findings?.find((f) => f.severity === 'error');
+  if (!error) return undefined;
+  const layer = Math.max(1, error.layer);
+  return { text: broken ? `Broken G-code line on layer ${layer}: ${error.message}` : `Pre-flight error on layer ${layer}: ${error.code.replaceAll('_', ' ')} (${error.message})`, block: !!broken };
+}
+
 export function groupFindings(report: PreflightReport): PreflightGroup[] {
   const groups = new Map<string, PreflightGroup>();
   for (const f of report.findings) {

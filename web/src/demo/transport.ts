@@ -51,7 +51,7 @@ async function sampleJob(action: string | undefined, url: URL, signal: AbortSign
 }
 let catalogRead: Promise<DemoCatalog> | undefined;
 const catalog = () => catalogRead ??= compressed('catalog.json.gz').then(r => r.json() as Promise<DemoCatalog>);
-const current = (library: LibraryRecords): LibraryRecords => [13, 14].includes(Number(library.schema)) ? { ...library, schema: LIBRARY_SCHEMA } : library;
+const current = (library: LibraryRecords): LibraryRecords => [13, 14, 15].includes(Number(library.schema)) ? { ...library, schema: LIBRARY_SCHEMA } : library;
 function initial(s: Seed): DemoState { return structuredClone({ library: current(s.library), preferences: s.preferences, session: s.session,
   projects: Object.fromEntries(s.projects.map(p => [p.meta.id, p])), drafts: {}, assets: {}, versions: {}, folders: [], folderRevision: 0 }); }
 async function state(): Promise<DemoState> {

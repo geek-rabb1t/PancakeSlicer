@@ -1,7 +1,7 @@
 {
   "comment": "Profile rules shared by the service (profile_resolve.go) and the client resolver (web/src/profiles). One source: edit here only. Spec: profile_spec.json.",
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "revisionAbout": "Raise revision on every change: a library saved under a higher revision was saved by a newer PancakeSlicer, which an older one reports when it opens it.",
   "bases": {
     "nozzle": "factor x nozzle diameter",
@@ -10,7 +10,7 @@
   },
   "round": 1000,
   "maxLayerOfNozzle": 0.75,
-  "lineWidthOfNozzle": [0.9, 1.5],
+  "lineWidthOfNozzle": [0.9, 5],
   "heights": { "step": 0.04, "minOfNozzle": 0.2, "minFloor": 0.04, "maxOfNozzle": 0.7 },
   "heightRules": { "draft": { "coarsestOfNozzle": 0.75 }, "fine": { "nearestOfNozzle": 0.3 } },
   "defaultScales": [

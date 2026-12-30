@@ -119,6 +119,22 @@ var settingDefs = func() []settingDef {
 		megabyteSetting("disk_quota_mb", "disk-quota", "ORCA_WEB_DISK_QUOTA", 0, 1<<24, func(c *Config) *int64 { return &c.DiskQuota }),
 		{key: "printer_network", flag: "printer-network", env: "ORCA_WEB_PRINTER_NETWORK", kind: "choice", choices: []string{"lan", "off"},
 			get: func(c *Config) any { return c.PrinterNetwork }, set: func(c *Config, v any) error { c.PrinterNetwork = v.(string); return nil }},
+		{key: "printer_hosts", kind: "list",
+			get: func(c *Config) any { return append([]string{}, c.PrinterHosts...) },
+			set: func(c *Config, v any) error {
+				hosts := v.([]string)
+				for _, host := range hosts {
+					policy, err := parseHostPolicy(host, "")
+					if err != nil || policy == nil || host == "lan" {
+						return fmt.Errorf("%q isn't an IP address, a range such as 203.0.113.0/24, or a host name.", host)
+					}
+					if !desktopRun() && slices.ContainsFunc(policy.prefixes, func(p netip.Prefix) bool { return p.Addr().IsLoopback() }) {
+						return fmt.Errorf("%s is the server itself. Whoever runs it can allow that with ORCA_WEB_PRINTER_NETWORK.", host)
+					}
+				}
+				c.PrinterHosts = hosts
+				return nil
+			}},
 		switchSetting("printer_discovery", "printer-discovery", "ORCA_WEB_PRINTER_DISCOVERY", func(c *Config) *bool { return &c.PrinterDiscovery }),
 		prefixSetting("discovery_subnets", "discovery-subnets", "ORCA_WEB_DISCOVERY_SUBNETS", func(c *Config) *[]netip.Prefix { return &c.DiscoverySubnets }, func(p netip.Prefix) error {
 			if !p.Addr().Is4() || p.Bits() < 24 {
@@ -198,6 +214,9 @@ func settingPins(flags *flag.FlagSet) map[string]string {
 		} else if strings.TrimSpace(os.Getenv(def.env)) != "" {
 			pins[def.key] = def.env
 		}
+	}
+	if pin := pins["printer_network"]; pin != "" {
+		pins["printer_hosts"] = pin
 	}
 	return pins
 }

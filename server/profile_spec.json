@@ -76,7 +76,7 @@
   {
    "nozzle": 0.2,
    "layerHeight": 0.2,
-   "clamped": 0.15,
+   "clamped": 0.2,
    "values": {
     "line_width": "0.225",
     "outer_wall_line_width": "0.2",
@@ -87,8 +87,8 @@
     "support_line_width": "0.2",
     "initial_layer_line_width": "0.25",
     "initial_layer_print_height": "0.1",
-    "support_top_z_distance": "0.15",
-    "support_bottom_z_distance": "0.15"
+    "support_top_z_distance": "0.2",
+    "support_bottom_z_distance": "0.2"
    }
   },
   {
@@ -130,7 +130,7 @@
   {
    "nozzle": 0.8,
    "layerHeight": 0.7,
-   "clamped": 0.6,
+   "clamped": 0.7,
    "values": {
     "line_width": "0.9",
     "outer_wall_line_width": "0.8",
@@ -141,8 +141,8 @@
     "support_line_width": "0.8",
     "initial_layer_line_width": "1",
     "initial_layer_print_height": "0.4",
-    "support_top_z_distance": "0.6",
-    "support_bottom_z_distance": "0.6"
+    "support_top_z_distance": "0.7",
+    "support_bottom_z_distance": "0.7"
    }
   },
   {
@@ -206,7 +206,7 @@
    "values": {
     "outer_wall_line_width": "0.6",
     "wall_loops": "3",
-    "line_width": "0.6"
+    "line_width": "0.8"
    }
   },
   {
@@ -232,7 +232,7 @@
    "values": {
     "outer_wall_line_width": "0.36",
     "wall_loops": "4",
-    "line_width": "0.6"
+    "line_width": "0.8"
    }
   }
  ],

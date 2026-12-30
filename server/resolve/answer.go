@@ -308,6 +308,9 @@ func (c *Catalog) Profile(lib *Library, printerID string, ask Ask) (*ProfileValu
 			if m := c.Machine(p.Nozzles[0].Variant); m != nil {
 				catalogLayers(m)
 				record(p.Machine, "record")
+				if p.Swap == "manual" || p.Swap == "ams" {
+					out.put("manual_filament_change", must(json.Marshal(p.manualSwap())), "record")
+				}
 				return out, nil
 			}
 			return nil, &resolveError{"", 0, "unresolved", p.Name + " has no catalog variant. Pick its nozzle again."}

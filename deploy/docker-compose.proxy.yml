@@ -18,7 +18,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    mem_limit: 8g
 
   caddy:
     image: caddy:2

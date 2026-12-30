@@ -867,6 +867,7 @@ public:
 
     void                normalize_fdm(int used_filaments = 0);
     void                normalize_fdm_1();
+    void                fill_nil(const ConfigBase *profile = nullptr);
     t_config_option_keys normalize_fdm_2(int num_objects, int used_filaments = 0);
 
     size_t              get_parameter_size(const std::string& param_name, size_t extruder_nums);

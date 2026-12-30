@@ -11924,6 +11924,25 @@ void DynamicPrintConfig::normalize_fdm_1()
     return;
 }
 
+void DynamicPrintConfig::fill_nil(const ConfigBase *profile)
+{
+    for (const t_config_option_key &key : this->keys()) {
+        ConfigOption          *option = this->option(key);
+        const ConfigOptionDef *def    = print_config_def.get(key);
+        if (def == nullptr || option->is_scalar() || !option->nullable() || is_filament_extruder_override_key(key) ||
+            !def->default_value || def->default_value->is_nil())
+            continue;
+        auto       *values = static_cast<ConfigOptionVectorBase *>(option);
+        const auto *base   = profile == nullptr ? nullptr : static_cast<const ConfigOptionVectorBase *>(profile->option(key));
+        for (size_t i = 0; i < values->size(); ++i)
+            if (values->is_nil(i)) {
+                const size_t from      = base != nullptr && i < base->size() ? i : 0;
+                const bool   inherited = base != nullptr && !base->empty() && !base->is_nil(from);
+                values->set_at(inherited ? static_cast<const ConfigOption *>(base) : def->default_value.get(), i, inherited ? from : 0);
+            }
+    }
+}
+
 t_config_option_keys DynamicPrintConfig::normalize_fdm_2(int num_objects, int used_filaments)
 {
     t_config_option_keys changed_keys;

@@ -4,6 +4,7 @@ import { getState, setState, toast, type PlateObject, type Volume } from '../sta
 import { undoable } from '../state/history';
 import { loadMesh, objectHeight } from './geometry';
 import { stl } from './objectOps';
+import { carryPaint, PAINT_KINDS, paintOf, triangleCount, type Paintable, type Painting } from './paint';
 
 type Span = [number, number];
 type Mesh = { p: ArrayLike<number>; index?: ArrayLike<number>; flip?: boolean };
@@ -72,20 +73,49 @@ export function plainSpans(o: PlateObject, axis: number): Plain | null {
   return { spans, room: spans.reduce((sum, [a, b]) => sum + b - a, 0) - 0.1 * mm };
 }
 
-function stretched({ p, index, flip }: Mesh, axis: number, spans: Span[], by: number, cuts: number[] = []): THREE.BufferGeometry {
-  const grow = 1 + by / spans.reduce((sum, [a, b]) => sum + b - a, 0), out: number[] = [];
-  let folded = false;
+interface Stretched { geometry: THREE.BufferGeometry; spans: Span[]; origin: number[] }
+
+const growth = (spans: Span[], by: number) => 1 + by / spans.reduce((sum, [a, b]) => sum + b - a, 0);
+const mover = (spans: Span[], by: number) => (c: number) => spans.reduce((sum, [a, b]) => sum + Math.min(Math.max(c - a, 0), b - a) * (growth(spans, by) - 1), c);
+
+function stretchPaint(from: Paintable, place: THREE.Matrix4, { geometry, spans, origin }: Stretched, axis: number, by: number): Paintable['paint'] {
+  const move = mover(spans, by), grow = growth(spans, by), p = geometry.attributes.position.array, out: NonNullable<Paintable['paint']> = {};
+  const pieces = new Map<number, number>();
+  for (const t of origin) pieces.set(t, (pieces.get(t) ?? 0) + 1);
+  for (const kind of PAINT_KINDS) {
+    const painting = paintOf(from, kind), next: Painting = new Map(), cut: number[] = [];
+    if (!painting) continue;
+    origin.forEach((t, i) => {
+      const node = painting.get(t) ?? 0;
+      if (typeof node === 'object' && (pieces.get(t)! > 1 || place.determinant() < 0)) cut.push(i);
+      else if (node) next.set(i, node);
+    });
+    if (cut.length) {
+      const corners = Float32Array.from(cut.flatMap((i) => Array.from(p.slice(9 * i, 9 * i + 9))), (c, i) => (i % 3 !== axis ? c
+        : spans.reduce((sum, [a, b]) => sum - Math.min(Math.max(c - move(a), 0), (b - a) * grow) * (1 - 1 / grow), c)));
+      const old = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(corners, 3));
+      carryPaint({ geometry: from.geometry, paint: { [kind]: painting } }, old, place, 0.1)?.[kind]?.forEach((node, i) => next.set(cut[i], node));
+    }
+    if (next.size) out[kind] = next;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function stretched({ p, index, flip }: Mesh, axis: number, spans: Span[], by: number, cuts: number[] = []): Stretched {
+  const grow = growth(spans, by), out: number[] = [], origin: number[] = [];
+  let folded = false, source = 0;
   const facing = ([a, b, c]: number[][]) => {
     const u = (axis + 1) % 3, w = (axis + 2) % 3, x = (i: number, j: number) => (b[i] - a[i]) * (c[j] - a[j]) - (b[j] - a[j]) * (c[i] - a[i]);
     return [x(u, w), x(w, axis), x(axis, u)];
   };
-  const move = (c: number) => spans.reduce((sum, [a, b]) => sum + Math.min(Math.max(c - a, 0), b - a) * (grow - 1), c);
+  const move = mover(spans, by);
   const split = (t: number[][], k: number) => {
     if (cuts.length && t.some((v, i) => v.every((c, j) => c === t[(i + 1) % 3][j]))) return;
     if (k === cuts.length) {
       const moved = t.map((v) => v.map((c, i) => (i === axis ? move(c) : c))), was = facing(t), now = facing(moved);
       folded ||= Math.hypot(...was) > 1e-6 && was[0] * now[0] + was[1] * now[1] + was[2] * now[2] <= 0;
       for (const v of flip ? [moved[0], moved[2], moved[1]] : moved) out.push(...v);
+      origin.push(source);
       return;
     }
     const low = t.map((v) => v[axis] <= cuts[k]), one = low.findIndex((v, i) => v !== low[(i + 1) % 3] && v !== low[(i + 2) % 3]);
@@ -100,13 +130,16 @@ function stretched({ p, index, flip }: Mesh, axis: number, spans: Span[], by: nu
     split([ab, b, c], k + 1);
     split([ab, c, ac], k + 1);
   };
-  for (const t of triangles({ p, index })) split(t.map((i) => [p[i], p[i + 1], p[i + 2]]), 0);
+  for (const t of triangles({ p, index })) {
+    split(t.map((i) => [p[i], p[i + 1], p[i + 2]]), 0);
+    source++;
+  }
   if (folded && !cuts.length) {
     const share = Math.min(1, Math.max(0.5, 1.2 * (1 - grow)));
     const middle = spans.map(([a, b]): Span => [a + (b - a) * (1 - share) / 2, b - (b - a) * (1 - share) / 2]);
     return stretched({ p, index, flip }, axis, middle, by, middle.flat());
   }
-  return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
+  return { geometry: new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3)), spans, origin };
 }
 
 export async function stretch(id: number, axis: number, by: number, plain: Plain) {
@@ -120,21 +153,27 @@ export async function stretch(id: number, axis: number, by: number, plain: Plain
       return plain.spans.some(([a, b]) => lo < b && hi > a) ? null : plain.spans.reduce((sum, [a, b]) => sum + (lo >= b ? by * (b - a) / length : 0), 0);
     };
     const all = meshes(o), slides = all.map(slide);
-    const load = async (m: Mesh, name: string) => {
-      const source = new File([stl(stretched(m, axis, plain.spans, by))], `${name.replace(/\.\w+$/, '')}.stl`, { type: 'model/stl' });
-      return { source, geometry: await loadMesh(source) };
-    };
-    const { source, geometry } = await load(all[0], o.name);
-    const parts = await Promise.all(all.slice(1).map((m, k) => (slides[k + 1] === null ? load(m, 'part') : null)));
-    if (getState().objects.find((x) => x.id === id) !== o) throw new Error('The model changed while resizing. Try again.');
     const centre = (g: THREE.BufferGeometry) => new THREE.Vector3(...g.userData.sourceCentre as [number, number, number]);
+    const load = async (m: Mesh, name: string, from: PlateObject | Volume, place: THREE.Matrix4) => {
+      let done = stretched(m, axis, plain.spans, by);
+      if (from.paint) done = stretched(m, axis, done.spans, by, done.spans.flat());
+      const source = new File([stl(done.geometry)], `${name.replace(/\.\w+$/, '')} resized.stl`, { type: 'model/stl' });
+      const geometry = await loadMesh(source);
+      const paint = from.paint && triangleCount(geometry) === done.origin.length ? stretchPaint(from, place, done, axis, by) : undefined;
+      return { source, geometry, paint, spans: done.spans };
+    };
+    const { source, geometry, paint, spans } = await load(all[0], o.name, o, new THREE.Matrix4());
+    const parts = await Promise.all(all.slice(1).map((m, k) => (slides[k + 1] === null ? load(m, 'part', o.volumes![k], new THREE.Matrix4().fromArray(o.volumes![k].matrix).invert()) : null)));
+    if (getState().objects.find((x) => x.id === id) !== o) throw new Error('The model changed while resizing. Try again.');
     const volumes = o.volumes?.map((v, k): Volume => {
       const g = parts[k]?.geometry, at = (g ? centre(g) : new THREE.Vector3().setComponent(axis, slides[k + 1] ?? 0)).sub(centre(geometry));
       const matrix = new THREE.Matrix4().makeTranslation(at);
-      return g ? { ...v, geometry: g, matrix: matrix.elements, text: undefined, svg: undefined, paint: undefined }
+      return g ? { ...v, geometry: g, matrix: matrix.elements, text: undefined, svg: undefined, paint: parts[k]!.paint }
         : { ...v, matrix: matrix.multiply(new THREE.Matrix4().fromArray(v.matrix)).elements };
     });
-    const next: PlateObject = { ...o, geometry, source, simplification: undefined, paint: undefined, brimEars: undefined, volumes };
+    const move = mover(spans, by);
+    const brimEars = o.brimEars?.map((e) => ({ ...e, p: new THREE.Vector3(...e.p).setComponent(axis, move(e.p[axis])).sub(centre(geometry)).toArray() }));
+    const next: PlateObject = { ...o, geometry, source, simplification: undefined, paint, brimEars, volumes };
     if (Math.abs(objectHeight(next) - objectHeight(o)) > 1e-3) next.layerProfile = undefined;
     undoable('Resize', () => setState((s) => ({ objects: s.objects.map((x) => (x.id === id ? next : x)) })));
   } catch (e) {

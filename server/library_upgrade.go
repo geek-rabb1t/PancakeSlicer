@@ -40,6 +40,7 @@ var upgradeSteps = []upgradeStep{
 	{12, 13, "slot-identity", upgradeSlotIdentity},
 	{13, 14, "nozzle-presets", func(*upgradeContext, map[string]json.RawMessage) ([]string, error) { return nil, nil }},
 	{14, 15, "profile-printers", func(*upgradeContext, map[string]json.RawMessage) ([]string, error) { return nil, nil }},
+	{15, 16, "flat-defaults", upgradeFlatDefaults},
 }
 
 func init() {

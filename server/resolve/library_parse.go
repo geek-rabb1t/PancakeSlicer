@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"sort"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -469,11 +469,13 @@ func (c *Catalog) printerProblem(l *Library, p *Printer) *Problem {
 
 func slotsProblem(p *Printer) *Problem {
 	held := map[string]bool{}
+	feed, ok := printerFeeds[p.Model]
+	shared := ok && feed.External == "exclusive" && len(p.Units) == 0
 	for i, s := range p.Slots {
 		if s.Tray == "" {
 			continue
 		}
-		if _, ok := ParseTray(s.Tray); !ok || held[s.Tray] {
+		if _, ok := ParseTray(s.Tray); !ok || held[s.Tray] && !(shared && s.Tray == "ext") {
 			return problem("slot_tray", "%s: slot %d's tray %q is not a tray of its own. Lay its slots out on Device.", p.Name, i+1, s.Tray)
 		}
 		held[s.Tray] = true
@@ -481,7 +483,6 @@ func slotsProblem(p *Printer) *Problem {
 	if pr := mixesProblem(p); pr != nil {
 		return pr
 	}
-	feed, ok := printerFeeds[p.Model]
 	if len(p.Nozzles) < 2 || p.Swap == "toolheads" || !ok || feed.External != "perNozzle" {
 		return nil
 	}

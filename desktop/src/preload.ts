@@ -3,8 +3,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 const listeners = new Set<(command: string) => void>();
 const beforeClose = new Set<() => Promise<void>>();
-let markCloseReady: () => void;
-const closeReady = new Promise<void>((resolve) => { markCloseReady = resolve; });
 
 const editable = (el: Element | null) =>
   !!el && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'range', 'file'].includes(el.type))
@@ -47,13 +45,13 @@ contextBridge.exposeInMainWorld('orcaDesktop', {
   restart: (): Promise<void> => ipcRenderer.invoke('orca-desktop:restart'),
   onBeforeClose(handler: () => Promise<void>) {
     beforeClose.add(handler);
-    markCloseReady();
     return () => { beforeClose.delete(handler); };
   },
   async flushBeforeClose() {
-
-    await closeReady;
-    await Promise.all([...beforeClose].map((handler) => handler()));
+    try {
+      await Promise.all([...beforeClose].map((handler) => handler()));
+      return '';
+    } catch (e) { return e instanceof Error ? e.message : String(e); }
   },
   onMenu(cb: (command: string) => void) {
     listeners.add(cb);

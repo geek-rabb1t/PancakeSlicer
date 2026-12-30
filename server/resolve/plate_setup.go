@@ -239,6 +239,10 @@ func filamentAtVariant(config map[string]json.RawMessage, variant string) map[st
 	return out
 }
 
+func SingleFlush(nozzles int) json.RawMessage {
+	return must(json.Marshal(strings.TrimSuffix(strings.Repeat("0,", nozzles), ",")))
+}
+
 func (f *resolvedFlushing) engineFlushValues() map[string]json.RawMessage {
 	matrix, multipliers := []string{}, []string{}
 	for _, n := range f.Nozzles {

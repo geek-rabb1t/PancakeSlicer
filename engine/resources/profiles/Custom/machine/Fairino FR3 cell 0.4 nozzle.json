@@ -109,7 +109,7 @@
 	"rotary_firmware_rtcp": "0",
 	"rotary_inverse_time_feed": "1",
 	"nonplanar_max_tilt": "135",
-	"default_print_profile": "0.20mm Full orientation @FR3",
+	"default_print_profile": "0.20mm Standard @FR3",
 	"printer_model": "Fairino FR3 cell",
 	"printer_variant": "0.4",
 	"default_filament_profile": [

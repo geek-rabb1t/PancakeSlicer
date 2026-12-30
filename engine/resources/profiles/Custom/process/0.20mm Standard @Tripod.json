@@ -1,0 +1,16 @@
+{
+	"type": "process",
+	"name": "0.20mm Standard @Tripod",
+	"inherits": "0.20mm Smoothest tops @Tripod",
+	"from": "system",
+	"setting_id": "lcNO8O76Hm6951ly",
+	"instantiation": "true",
+	"description": "Flat 0.20mm layers for the Tripod 5-axis CoreXY.",
+	"ironing_type": "no ironing",
+	"nonplanar_mode": "off",
+	"nonplanar_ironing": "0",
+	"nonplanar_full_conformal_max_thickness": "0",
+	"compatible_printers": [
+		"Tripod 5-axis CoreXY 0.4 nozzle"
+	]
+}

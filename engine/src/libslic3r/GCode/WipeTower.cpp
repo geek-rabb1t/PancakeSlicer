@@ -1857,7 +1857,7 @@ WipeTower::WipeTower(const PrintConfig& config, int plate_idx, Vec3d plate_origi
     m_used_fillet(config.wipe_tower_fillet_wall.value),
     m_extra_spacing((float)config.prime_tower_infill_gap.value/100.f),
     m_tower_framework(config.prime_tower_enable_framework.value),
-    m_max_speed((float)config.wipe_tower_max_purge_speed.value*60.f),
+    m_max_speed(std::max(10.f, (float)config.wipe_tower_max_purge_speed.value)*60.f),
     m_accel_to_decel_enable(config.accel_to_decel_enable.value),
     m_accel_to_decel_factor(config.accel_to_decel_factor.value),
     m_printable_height(config.extruder_printable_height.values),
@@ -1957,11 +1957,13 @@ void WipeTower::set_extruder(size_t idx, const PrintConfig& config)
     {
         float ramming_vol_speed = float(config.filament_ramming_volumetric_speed.get_at(idx));
         if (config.filament_ramming_volumetric_speed.is_nil(idx) || is_approx(config.filament_ramming_volumetric_speed.get_at(idx), -1.)) ramming_vol_speed = max_vol_speed;
+        if (ramming_vol_speed <= 0.f) ramming_vol_speed = 4.f;
         m_filpar[idx].max_e_ramming_speed.first = (ramming_vol_speed / filament_area());
 
         float ramming_vol_speed_nc = float(config.filament_ramming_volumetric_speed_nc.get_at(idx));
         if (config.filament_ramming_volumetric_speed_nc.is_nil(idx) || is_approx(config.filament_ramming_volumetric_speed_nc.get_at(idx), -1.))
             ramming_vol_speed_nc = max_vol_speed;
+        if (ramming_vol_speed_nc <= 0.f) ramming_vol_speed_nc = 4.f;
         m_filpar[idx].max_e_ramming_speed.second = (ramming_vol_speed_nc / filament_area());
     }
 

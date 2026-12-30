@@ -1860,8 +1860,29 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
                 }
                 return false;
             };
+            ExtrusionEntitiesPtr waves, walls;
+            std::vector<double>  wall_zs;
+            for (size_t i = 0; i < isl.sets[1].size(); ++i) {
+                ExtrusionEntity *e = isl.sets[1][i];
+                if (static_cast<const ExtrusionPathConformal *>(e)->wave_overhang) {
+                    waves.push_back(e);
+                } else {
+                    walls.push_back(e);
+                    wall_zs.push_back(isl.zs[1][i]);
+                }
+            }
+            isl.sets[1] = std::move(walls);
+            isl.zs[1]   = std::move(wall_zs);
             for (size_t ci = 0; ci < 4; ++ci) {
                 const size_t part = isl.chosen[ci];
+                if (part <= 1) {
+                    for (ExtrusionEntity *e : waves) {
+                        pos    = static_cast<ExtrusionPathConformal *>(e)->polyline.points.back();
+                        placed = true;
+                        group.entities.push_back(e);
+                    }
+                    waves.clear();
+                }
                 if (isl.pair_walls && part == 1 && ci + 1 < 4 && isl.chosen[ci + 1] == 0) {
                     const ExtrusionEntitiesPtr &outers = isl.sets[0];
                     const ExtrusionEntitiesPtr &inners = isl.sets[1];

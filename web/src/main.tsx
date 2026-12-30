@@ -44,7 +44,7 @@ function startLaunchImports() {
             if (!canImport()) break;
             const model = new File([file.data], file.name, { lastModified: file.lastModified });
             const imported = await importFiles([model], { canImport }).catch((error) => { console.error(error); return 0; });
-            if (imported) await acceptLaunchFile(batch.id, file.index);
+            if (imported || canImport() && getState().printer) await acceptLaunchFile(batch.id, file.index);
           }
         }
       }
@@ -78,6 +78,7 @@ export function start() {
   setState({ tab });
   hydrateConnections();
   void initialiseSavedPreferences().catch(() => {});
+  if (window.orcaDesktop) void import('./projects/verbs').catch(() => {});
 
   void loadTab('process').catch(() => {});
   const booted = init();

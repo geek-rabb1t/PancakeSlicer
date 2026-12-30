@@ -67,12 +67,11 @@ func nozzleColumn(config map[string]json.RawMessage, key string, e int) float64 
 	return n
 }
 
-func nozzleMaxLayer(printer *Printer, sources []*Preset, e int) float64 {
-	top := roundRule(printer.Nozzles[e].Diameter * profileRules.MaxLayerOfNozzle)
-	if m := nozzleColumn(sources[e].Config, "max_layer_height", e); m > 0 && m < top && SameMm(sources[e].Nozzle, printer.Nozzles[e].Diameter) {
-		top = m
+func nozzleMaxLayer(printer *Printer, config map[string]json.RawMessage, e int) float64 {
+	if m := nozzleColumn(config, "max_layer_height", e); m > 0 {
+		return math.Min(m, printer.Nozzles[e].Diameter)
 	}
-	return top
+	return roundRule(printer.Nozzles[e].Diameter * profileRules.MaxLayerOfNozzle)
 }
 
 func smallestNozzleFor(lowest float64) float64 {
@@ -94,15 +93,15 @@ type heightLimit struct {
 	Max      float64 `json:"max"`
 }
 
-func heightRange(printer *Printer, sources []*Preset, used []int) (lo, hi float64, limit int, err error) {
+func heightRange(printer *Printer, config map[string]json.RawMessage, used []int) (lo, hi float64, limit int, err error) {
 	hi = math.Inf(1)
 	low := 0
 	for _, e := range used {
-		top := nozzleMaxLayer(printer, sources, e)
+		top := nozzleMaxLayer(printer, config, e)
 		if top < hi {
 			hi, limit = top, e
 		}
-		if m := nozzleColumn(sources[e].Config, "min_layer_height", e); m > lo {
+		if m := nozzleColumn(config, "min_layer_height", e); m > lo {
 			lo, low = m, e
 		}
 	}

@@ -19,7 +19,7 @@
         "18x28",
         "0x28"
     ],
-    "default_print_profile": "0.20mm Smoothest tops @BBL P1S",
+    "default_print_profile": "0.20mm Standard @BBL X1C",
     "deretraction_speed": [
         "30",
         "30"

@@ -187,7 +187,7 @@ func ruleHeight(rule string, heights []float64, nozzle float64) float64 {
 
 func clampHeight(layerHeight, nozzle float64) float64 {
 	if nozzle > 0 {
-		return math.Min(layerHeight, roundRule(nozzle*profileRules.MaxLayerOfNozzle))
+		return math.Min(layerHeight, nozzle)
 	}
 	return layerHeight
 }
@@ -235,7 +235,7 @@ func heightsFor(nozzle, min, max float64) []float64 {
 	if max > 0 {
 		hi = max
 	}
-	hi = math.Min(hi, nozzle*profileRules.MaxLayerOfNozzle)
+	hi = math.Min(hi, nozzle)
 	out := []float64{}
 	for h := lo; h <= hi+1e-6; h += hr.Step {
 		out = append(out, math.Round(h*100)/100)

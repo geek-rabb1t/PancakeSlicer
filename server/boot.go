@@ -27,6 +27,7 @@ type bootShape struct {
 	Sidebar        string          `json:"sidebar,omitempty"`
 	PreviewSidebar string          `json:"previewSidebar,omitempty"`
 	Connections    *statusSnapshot `json:"connections,omitempty"`
+	Share          bool            `json:"share,omitempty"`
 }
 
 type bootPicker struct {
@@ -103,7 +104,7 @@ func (s *Server) bootShape(project string) *bootShape {
 		Sidebar        string      `json:"orca.web.sidebar"`
 		PreviewSidebar string      `json:"orca.web.sidebar.preview"`
 	}
-	out := &bootShape{Network: s.sends.enabled(), Slots: []bootSlot{}}
+	out := &bootShape{Network: s.sends.enabled(), Slots: []bootSlot{}, Share: s.cfg.ShareDir != ""}
 	if out.Network {
 		snap := s.snapshot()
 		out.Connections = &snap

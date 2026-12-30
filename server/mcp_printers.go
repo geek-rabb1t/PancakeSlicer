@@ -390,7 +390,7 @@ func mcpPreflight(a *mcpAPI, in mcpArgs, camera bool) (any, error) {
 		switch {
 		case !m.Idle:
 			problems = append(problems, "the printer is "+m.State)
-		case m.Compatible:
+		case len(m.Problems) == 0:
 			verdict = "ready"
 		case !m.blocked():
 			verdict = "check"

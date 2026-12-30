@@ -1,0 +1,16 @@
+{
+	"type": "process",
+	"name": "0.20mm Standard @Hybrid",
+	"inherits": "0.20mm Smoothest tops @Hybrid",
+	"from": "system",
+	"setting_id": "aSFsO9jkgPoePDHU",
+	"instantiation": "true",
+	"description": "Flat 0.20mm layers for the Hybrid XYA+C 5-axis.",
+	"ironing_type": "no ironing",
+	"nonplanar_mode": "off",
+	"nonplanar_ironing": "0",
+	"nonplanar_full_conformal_max_thickness": "0",
+	"compatible_printers": [
+		"Hybrid XYA+C 5-axis 0.4 nozzle"
+	]
+}

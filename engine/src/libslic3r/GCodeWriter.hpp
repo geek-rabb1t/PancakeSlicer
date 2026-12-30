@@ -333,8 +333,13 @@ public:
 
     void emit_axis(const char axis, const double v, size_t digits);
 
+    static constexpr double max_number = 1e9;
+    [[noreturn]] static void throw_unwritable(char axis, double v);
+
     template<uint32_t Scale> void emit_fixed(const char axis, const double v) {
         static_assert(Scale == 1000 || Scale == 100000);
+        if (!(std::abs(v) < max_number)) [[unlikely]]
+            throw_unwritable(axis, v);
         char *p = this->ptr_err.ptr;
         p[0] = ' ';
         p[1] = axis;
@@ -384,6 +389,8 @@ public:
     }
 
     void emit_f(double speed) {
+        if (speed < 0.) [[unlikely]]
+            throw_unwritable('F', speed);
         this->emit_fixed<1000>('F', speed);
     }
     void emit_ij(const Vec2d &point) {

@@ -70,7 +70,10 @@ type cameraTap struct {
 
 const cameraStall = 45 * time.Second
 
-var errCameraStalled = errors.New("the camera stopped sending video")
+var (
+	errCameraStalled     = errors.New("the camera stopped sending video")
+	errCamerasUnreported = errors.New("the printer didn't say whether it has a camera")
+)
 
 func newCameraHub(hub *statusHub) *cameraHub {
 	return &cameraHub{hub: hub, feeds: map[string]*cameraFeed{}, keepers: map[string]*cameraKeeper{}, warm: map[string]*cameraSource{}, failed: map[string]string{}}
@@ -250,6 +253,11 @@ func (s *Server) printerCamera(w http.ResponseWriter, r *http.Request) {
 	}
 	if camera == nil {
 		fail(w, 404, "no_camera_set_up")
+		return
+	}
+	if camera.Format == "webrtc" {
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "camera_requires_offer")
 		return
 	}
 	if r.Method == "HEAD" {

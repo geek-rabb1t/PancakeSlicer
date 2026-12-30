@@ -123,6 +123,7 @@ type moonrakerLayout struct {
 	macros     []string
 	qidi       bool
 	qidiBox    bool
+	box        []string
 	fans       []string
 	at         time.Time
 }
@@ -156,10 +157,10 @@ func moonrakerLayoutOf(ctx context.Context, h *hostSession, base *url.URL) *moon
 			heater = name
 		case kind == "temperature_sensor" && chamber && (sensor == "" || strings.EqualFold(id, "chamber")):
 			sensor = name
-		case kind == "box_stepper":
-			layout.qidi, layout.qidiBox = true, true
-		case name == "multi_color_controller":
-			layout.qidi = true
+		case kind == "box_stepper" || name == "save_variables" || name == "multi_color_controller":
+			layout.box = append(layout.box, name)
+			layout.qidiBox = layout.qidiBox || kind == "box_stepper"
+			layout.qidi = layout.qidi || name != "save_variables"
 		case name == "exclude_object":
 			layout.exclude = true
 		case name == "gcode_move":

@@ -1,0 +1,16 @@
+{
+	"type": "process",
+	"name": "0.20mm Standard @FR3",
+	"inherits": "0.20mm Full orientation @FR3",
+	"from": "system",
+	"setting_id": "MSbFAzRMnmdX5T80",
+	"instantiation": "true",
+	"description": "Flat 0.20mm layers for the Fairino FR3 cell.",
+	"ironing_type": "no ironing",
+	"nonplanar_mode": "off",
+	"nonplanar_ironing": "0",
+	"nonplanar_full_conformal_max_thickness": "0",
+	"compatible_printers": [
+		"Fairino FR3 cell 0.4 nozzle"
+	]
+}

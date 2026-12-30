@@ -9,7 +9,7 @@ export const DEFAULT_SCALES: ScaleRow[] = rules.defaultScales.map((r) => ({ ...r
 
 const round = (x: number) => Math.round(x * rules.round) / rules.round;
 const isWidth = (key: string) => key === 'line_width' || key.endsWith('_line_width');
-export const clampHeight = (layerHeight: number, nozzle: number) => nozzle > 0 ? Math.min(layerHeight, round(nozzle * rules.maxLayerOfNozzle)) : layerHeight;
+export const clampHeight = (layerHeight: number, nozzle: number) => nozzle > 0 ? Math.min(layerHeight, nozzle) : layerHeight;
 const [minWidth, maxWidth] = rules.lineWidthOfNozzle;
 
 export function scaledValue(row: ScaleRow, ctx: ScaleContext): number {
@@ -31,7 +31,7 @@ export function effectiveShells(config: Config, side: 'top' | 'bottom', layerHei
 }
 export function heightsFor(nozzle: number, min?: number, max?: number): number[] {
   const { step, minOfNozzle, minFloor, maxOfNozzle } = rules.heights;
-  const lo = min && min > 0 ? min : Math.max(minFloor, Math.round(nozzle * minOfNozzle * 100) / 100), hi = Math.min(max && max > 0 ? max : nozzle * maxOfNozzle, nozzle * rules.maxLayerOfNozzle);
+  const lo = min && min > 0 ? min : Math.max(minFloor, Math.round(nozzle * minOfNozzle * 100) / 100), hi = Math.min(max && max > 0 ? max : nozzle * maxOfNozzle, nozzle);
   const out: number[] = [];
   for (let h = lo; h <= hi + 1e-6; h += step) out.push(Math.round(h * 100) / 100);
   return out.length ? out : [lo];

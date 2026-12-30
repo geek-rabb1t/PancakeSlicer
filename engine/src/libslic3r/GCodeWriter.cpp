@@ -15,6 +15,7 @@
 #include "Geometry/ArcWelder.hpp"
 #include "GCode/ToolKinematics.hpp"
 #include "Line.hpp"
+#include "format.hpp"
 #include "LocalesUtils.hpp"
 #include "libslic3r.h"
 #include <algorithm>
@@ -1855,12 +1856,20 @@ char *GCodeFormatter::write_large(char *p, uint64_t value) {
     return p + (end - first);
 }
 
+void GCodeFormatter::throw_unwritable(char axis, double v)
+{
+    throw SlicingError(Slic3r::format("Slicing stopped because a move came out with an impossible value (%1% = %2%). "
+                                      "Check the speed, flow and filament settings.", axis, v), "settings_invalid");
+}
+
 void GCodeFormatter::emit_axis(const char axis, const double v, size_t digits) {
     assert(digits <= 9);
     if (digits == XYZF_EXPORT_DIGITS)
         return this->emit_fixed<1000>(axis, v);
     if (digits == E_EXPORT_DIGITS)
         return this->emit_fixed<100000>(axis, v);
+    if (!(std::abs(v) < max_number)) [[unlikely]]
+        throw_unwritable(axis, v);
     static constexpr const std::array<uint64_t, 10> scales{1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000};
     char *p = this->ptr_err.ptr;
     *p++ = ' ';

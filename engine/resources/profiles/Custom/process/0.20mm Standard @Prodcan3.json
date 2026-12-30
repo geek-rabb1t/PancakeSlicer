@@ -1,0 +1,16 @@
+{
+	"type": "process",
+	"name": "0.20mm Standard @Prodcan3",
+	"inherits": "0.20mm Smoothest tops @Prodcan3",
+	"from": "system",
+	"setting_id": "dqg6SFkjTYstwcLG",
+	"instantiation": "true",
+	"description": "Flat 0.20mm layers for the Prodcan3 5-axis BC table.",
+	"ironing_type": "no ironing",
+	"nonplanar_mode": "off",
+	"nonplanar_ironing": "0",
+	"nonplanar_full_conformal_max_thickness": "0",
+	"compatible_printers": [
+		"Prodcan3 5-axis BC table 0.4 nozzle"
+	]
+}

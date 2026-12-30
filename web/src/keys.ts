@@ -19,10 +19,12 @@ const TEXT = 'input:not([type=checkbox],[type=radio],[type=range]),textarea,[con
 const LAYER = '[role="menu"],[role="listbox"],[role="dialog"],dialog';
 const APP_CHORDS = /^[songp\\]$/i;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+export const ownWindow = !!window.orcaDesktop || matchMedia('(display-mode: standalone)').matches;
 
+export const inLayer = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest(LAYER);
 export const inText = (e: KeyboardEvent) => e.target instanceof HTMLElement ? e.target.closest<HTMLElement>(TEXT) : null;
 
-const ownsChord = (e: KeyboardEvent) => e.defaultPrevented || e.target instanceof Element && !!e.target.closest(LAYER) || !!inText(e) && (!APP_CHORDS.test(e.key) || MAC && !e.metaKey);
+const ownsChord = (e: KeyboardEvent) => e.defaultPrevented || inLayer(e) || !!inText(e) && (!APP_CHORDS.test(e.key) || MAC && !e.metaKey);
 
 export const ownsKeys = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.altKey ? ownsChord(e) :
   e.target instanceof Element && !!e.target.closest('input,select,textarea,[contenteditable="true"],[role="slider"],[role="menu"],[role="listbox"],[aria-haspopup="listbox"],[role="dialog"],dialog') || scrolls(e);

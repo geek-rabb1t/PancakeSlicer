@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"math/rand/v2"
 	"slices"
@@ -96,7 +97,11 @@ func (h *cameraHub) sources(ctx context.Context, p *PrinterConfig) (cameraList, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return p.driver().cameras(ctx, p)
+	list, err := p.driver().cameras(ctx, p)
+	if errors.Is(err, errCamerasUnreported) {
+		return cameraList{}, nil
+	}
+	return list, err
 }
 
 func (h *cameraHub) keepListed(ctx context.Context, k *cameraKeeper) {
@@ -107,6 +112,9 @@ func (h *cameraHub) keepListed(ctx context.Context, k *cameraKeeper) {
 		lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		list, err := k.cfg.driver().cameras(lctx, k.cfg)
 		cancel()
+		if errors.Is(err, errCamerasUnreported) && k.list == nil {
+			list, err = cameraList{}, nil
+		}
 		if err != nil {
 			rest(ctx, retry.next(cameraRetryMost), nil)
 			continue
@@ -126,7 +134,7 @@ func (h *cameraHub) keepListed(ctx context.Context, k *cameraKeeper) {
 			}
 		}
 		for _, camera := range list {
-			if holds[camera] == nil {
+			if holds[camera] == nil && camera.Format != "webrtc" {
 				hctx, stop := context.WithCancel(ctx)
 				holds[camera] = stop
 				h.running.Add(1)

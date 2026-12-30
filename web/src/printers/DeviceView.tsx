@@ -131,9 +131,7 @@ function HistoryPanel() {
     {reprinting && <StartPrint {...reprinting} close={() => reprint(undefined)} />}</div></article>;
 }
 
-const deviceModes = new Map<string, string>();
-
-function DeviceWebUi({ url, api, name }: { url: string; api?: string; name: string }) {
+function DeviceWebUi({ url, api, name, hidden }: { url: string; api?: string; name: string; hidden: boolean }) {
   const showDeviceUi = window.orcaDesktop?.showDeviceUi;
   const mixedContent = location.protocol === 'https:' && url.startsWith('http:');
   const [ready, setReady] = useState(!showDeviceUi);
@@ -147,7 +145,7 @@ function DeviceWebUi({ url, api, name }: { url: string; api?: string; name: stri
       void showDeviceUi(null).catch(console.error);
     };
   }, [showDeviceUi, mixedContent, url, api]);
-  return <div className="device-webui">
+  return <div className="device-webui" hidden={hidden}>
     <div className="device-webui-bar"><span className="device-webui-url" title={url}>{url}</span><a className="btn slant device-action" href={url} target="_blank" rel="noreferrer noopener">Open in browser</a></div>
     {(mixedContent || error) && <p role="status" className="device-webui-blocked">{mixedContent ? 'This HTTP address can only be opened in a separate tab.' : 'The device web UI could not be embedded.'}</p>}
     {!mixedContent && ready && <iframe className="device-webui-frame" src={url} title={`${name} web UI`} referrerPolicy="no-referrer"
@@ -155,7 +153,7 @@ function DeviceWebUi({ url, api, name }: { url: string; api?: string; name: stri
   </div>;
 }
 
-function DevicePanel({ connection, model, cover, status, live, hidden, queue }: { connection: PrinterConnection; model: string; cover?: string; status?: PrinterStatus; live: boolean; hidden: boolean; queue?: PrintQueue }) {
+function DevicePanel({ connection, model, cover, status, live, hidden, queue, web, keepWeb, showWeb }: { connection: PrinterConnection; model: string; cover?: string; status?: PrinterStatus; live: boolean; hidden: boolean; queue?: PrintQueue; web: boolean; keepWeb: boolean; showWeb(on: boolean): void }) {
   const [reprinting, reprint] = useState<PrintToStart>();
   const [thumbnailFailed, failThumbnail] = useState(false);
   const [error, setError] = useState(''), [pending, setPending] = useState(false), [history, setHistory] = useState<History[]>([]), [historyError, setHistoryError] = useState(''), [historyLoaded, setHistoryLoaded] = useState(false);
@@ -212,20 +210,19 @@ function DevicePanel({ connection, model, cover, status, live, hidden, queue }: 
   const progress = canStop ? status?.progress : status?.state === 'finished' && filename ? 1 : undefined;
   const ams = bambu && trays.length > 0 && <AmsCard printer={connection.printer} model={model} trays={trays} busy={busy} idle={!canStop} act={act} />;
   const temperatures = !!(readings?.nozzle || readings?.nozzle_temps?.length || readings?.bed || (capabilities.chamber && readings?.chamber));
-  const webUi = deviceWebUi(connection), [mode, setMode] = useState(() => deviceModes.get(connection.printer) ?? 'overview');
-  const web = !!webUi && mode === 'web';
+  const webUi = deviceWebUi(connection);
   const switcher = webUi && <div className="device-mode"><Segmented label="Device view" value={web ? 'web' : 'overview'} options={[{ id: 'overview', label: 'Overview' }, { id: 'web', label: 'Web UI' }]}
-    onChange={(next) => { deviceModes.set(connection.printer, next); setMode(next); }} /></div>;
+    onChange={(next) => showWeb(next === 'web')} /></div>;
   const webApi = connection.kind === 'moonraker' ? connection.url : undefined;
-  if (web) return <article className="device-panel" data-mode="web" aria-label={connection.name}>{switcher}<DeviceWebUi key={JSON.stringify([webUi, webApi])} url={webUi} api={webApi} name={connection.name} /></article>;
-  if (hidden) return null;
+  const webPanel = webUi && keepWeb && <DeviceWebUi key={JSON.stringify([webUi, webApi])} url={webUi} api={webApi} name={connection.name} hidden={!web} />;
+  if (web || hidden) return webPanel ? <article className="device-panel" data-mode="web" aria-label={connection.name} hidden={hidden}>{switcher}{webPanel}</article> : null;
   const waiting = status === undefined;
   const skelRows = (labels: string[]) => labels.map((label) => <div key={label} className="device-row"><span className="device-row-label">{label}</span><span className="device-row-value"><Skeleton width={150} height={12}/></span></div>);
   const amsSkeleton = bambu && waiting && <AmsSkeleton printer={connection.printer} />;
   const historySkeleton = !historyLoaded && <Card title="Recent jobs" className="device-recent"><ol className="device-history" role="status" aria-busy="true" aria-label="Fetching recent jobs…">
     {[0, 1, 2].map((i) => <li key={i}><PrintThumb/><div className="print-what"><strong><Skeleton width="40%" height={12}/></strong></div><time><Skeleton width={90} height={10}/></time><span><Skeleton width={56} height={10}/></span></li>)}</ol></Card>;
   return <article className="device-panel" aria-label={connection.name}>
-    {switcher}
+    {switcher}{webPanel}
     <RecordProblem kind="machine" id={connection.printer} className="device-problem"/>
     {error && <p role="alert" className="device-command-error">{error}</p>}
     <div className="device-layout">
@@ -299,6 +296,9 @@ export function DeviceView({ hidden = false }: { hidden?: boolean }) {
   const connected = connections.connections.some((c) => c.printer), { queue, error: queueError } = usePrintQueue(!hidden && connected);
   const view = connected && (selected === QUEUE_VIEW || selected === HISTORY_VIEW) ? selected : undefined;
   const current = printers.find((p) => p.setup.key === selected) ?? printers[0];
+  const [webModes, setWebModes] = useState<Record<string, boolean>>({}), webPrinter = useRef<string>(undefined);
+  const web = !!current?.connection && !!webModes[current.setup.key] && !!deviceWebUi(current.connection);
+  if (web && !view) webPrinter.current = current.setup.key;
   const asked = useStore((s) => s.device);
   useEffect(() => { if (asked.at && asked.printer) select(asked.printer); }, [asked.at]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!hidden) document.querySelector('.device-printer[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [current?.setup.key, hidden]);
@@ -316,9 +316,11 @@ export function DeviceView({ hidden = false }: { hidden?: boolean }) {
     })}{!printers.length && <p className="device-muted">No printers yet</p>}</div>
       <div className="device-list-actions">{current && !view && connections.enabled && <button type="button" className="btn" onClick={() => openConnection(current.setup.key)}>Connection</button>}
         <button type="button" className="btn device-manage" onClick={() => openLibrary('machine')}>Manage printers</button></div></aside>
+    {printers.map(({ setup, connection }) => connection && (setup.key === current?.setup.key && !view || setup.key === webPrinter.current)
+      && <DevicePanel key={setup.key} connection={{ ...connection, name: setup.name }} model={setup.model || connection.model || ''} cover={printerCover(setup.vendor, {}, setup.model)} status={connections.status[setup.key]} live={connections.live} queue={queue}
+        hidden={hidden || !!view || setup.key !== current?.setup.key} web={setup.key === current?.setup.key && web} keepWeb={setup.key === webPrinter.current} showWeb={(on) => setWebModes((m) => ({ ...m, [setup.key]: on }))} />)}
     {view ? !hidden && (view === QUEUE_VIEW ? <QueuePanel queue={queue} error={queueError} /> : <HistoryPanel />)
-      : current?.connection ? <DevicePanel key={current.setup.key} connection={{ ...current.connection, name: current.setup.name }} model={current.setup.model || current.connection.model || ''} cover={printerCover(current.setup.vendor, {}, current.setup.model)} status={connections.status[current.setup.key]} live={connections.live} hidden={hidden} queue={queue} />
-      : current ? <OfflinePanel key={current.setup.key} printer={current.setup.key} name={current.setup.name} cover={printerCover(current.setup.vendor, {}, current.setup.model)}/>
+      : current?.connection ? null : current ? <OfflinePanel key={current.setup.key} printer={current.setup.key} name={current.setup.name} cover={printerCover(current.setup.vendor, {}, current.setup.model)}/>
       : <div className="device-empty"><h1>Add a printer</h1><p>Add your printer to start slicing for it and keep all its filaments handy here.</p></div>}
   </main>;
 }

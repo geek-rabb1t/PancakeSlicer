@@ -1,0 +1,16 @@
+{
+	"type": "process",
+	"name": "0.20mm Standard @Wrist",
+	"inherits": "0.20mm Smoothest tops @Wrist",
+	"from": "system",
+	"setting_id": "Ne12wk1dXvxkc0uy",
+	"instantiation": "true",
+	"description": "Flat 0.20mm layers for the Wrist 5-axis AB head.",
+	"ironing_type": "no ironing",
+	"nonplanar_mode": "off",
+	"nonplanar_ironing": "0",
+	"nonplanar_full_conformal_max_thickness": "0",
+	"compatible_printers": [
+		"Wrist 5-axis AB head 0.4 nozzle"
+	]
+}

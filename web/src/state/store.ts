@@ -223,6 +223,7 @@ export interface State {
   developerMode: boolean;
   mixedTemperatures: boolean;
   tab: MainTab;
+  previewFile?: { file: File; id: string; ready: boolean };
   dialog: { type: 'machine' | 'filament'; slot: number } | null;
   objects: PlateObject[];
   selected: Selected | null;
@@ -375,6 +376,7 @@ export const getState = () => state;
 export function setState(patch: Partial<State> | ((s: State) => Partial<State>)) {
   const finishTiming = timeInteraction('store');
   let next = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  if (next.job.id !== state.job.id) next.previewFile = undefined;
   const selected = next.selected;
   if (selected && !next.objects.some((o) => o.id === selected.object && o.instances.some((i) => i.id === selected.instance))) {
     next.selected = null;

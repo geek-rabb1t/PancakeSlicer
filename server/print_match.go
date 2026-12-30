@@ -291,6 +291,9 @@ func (t printTarget) match(lib *resolve.Library, rec *printRecord, picks map[int
 	if m.Trays == nil {
 		m.Trays = []feedSlot{}
 	}
+	if rec.Fault != "" {
+		m.problem("gcode", rec.Broken, "%s", rec.Fault)
+	}
 	if !samePrinterModel(rec.Model, t.model) {
 		m.problem("printer", true, "Printer mismatch: sliced for %s, this is %s", rec.Model, t.model)
 		return m
@@ -321,7 +324,7 @@ func (t printTarget) match(lib *resolve.Library, rec *printRecord, picks map[int
 		m.problem("bed", true, "Bed mismatch: sliced for %s × %s mm, printer has %s × %s mm", trimNumber(rec.Bed[0]), trimNumber(rec.Bed[1]), trimNumber(t.bed[0]), trimNumber(t.bed[1]))
 	}
 	t.matchFilament(&m, lib, rec, picks)
-	m.Compatible = len(m.Problems) == 0
+	m.Compatible = !slices.ContainsFunc(m.Problems, func(p printProblem) bool { return p.Code != "gcode" })
 	return m
 }
 

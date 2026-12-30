@@ -29,6 +29,7 @@
 :where(.orca-parity) .send-section p { margin: 0; }
 :where(.orca-parity) .send-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1) var(--s-6); }
 :where(.orca-parity) .send-options .modal-check { align-items: center; white-space: nowrap; min-height: var(--h-control); font: var(--t-body); }
+:where(.orca-parity) .send-options .modal-check:has(button:disabled, input:disabled) { color: var(--disabled-foreground); cursor: default; }
 :where(.orca-parity) .send-options .control-check { flex: none; }
 :where(.orca-parity) .send-filament-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :where(.orca-parity) .ams-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 40%, transparent); flex: none; }

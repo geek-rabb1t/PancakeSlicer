@@ -83,7 +83,7 @@ export function useMatches(source: { job: string } | { print: string } | null, p
 
 export const blocked = (m: PrintMatch) => m.problems.some((p) => p.block);
 export const ready = (m: PrintMatch) => m.idle && m.compatible;
-export const canQueue = (m: PrintMatch) => !m.problems.some((p) => p.block && ['file', 'printer', 'bed'].includes(p.code));
+export const canQueue = (m: PrintMatch) => !m.problems.some((p) => p.block && ['file', 'printer', 'bed', 'gcode'].includes(p.code));
 
 export const duration = (seconds: number) => { const n = Math.max(1, Math.round(seconds / 60)); return n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`; };
 
@@ -105,7 +105,7 @@ export function matchState(m: PrintMatch): { label: string; tone: StatusTone } {
 }
 
 export function targetState(m: PrintMatch): { label: string; tone: StatusTone } {
-  const problem = m.problems[0];
+  const problem = m.problems.find((p) => p.code !== 'gcode');
   return problem && !['offline', 'connecting'].includes(m.state) ? { label: problem.text.split(':')[0], tone: problem.block ? 'error' : 'paused' } : matchState(m);
 }
 

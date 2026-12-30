@@ -1,6 +1,7 @@
 import { preloadable } from '../preloadable';
 import { Suspense, useState } from 'react';
 import { setState, useStore } from '../state/store';
+import { ownWindow } from '../keys';
 import { Modal, ModalTitle } from './Modal';
 
 const About = preloadable(() => import('./About'));
@@ -23,7 +24,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
     [`${mod}+N`, 'New project'], [`${mod}+O`, 'Open project'], [`${mod}+S`, 'Save'], [`${mod}+Shift+S`, 'Save as'],
     [`${mod}+I`, 'Import models'], [`${mod}+Enter`, 'Slice plate'], [`${mod}+G`, 'Export'],
     [`${mod}+Z`, 'Undo'], [`${mod}+Y / ${mod}+Shift+Z`, 'Redo'], [`${mod}+F / /`, 'Search print settings'], [`${mod}+P`, 'Settings'],
-    [`${mod}+\\`, 'Hide / show sidebar'], ['Tab', 'Prepare / Preview (in a 3D view)'], ['Shift+Tab / Esc', 'Leave the 3D view'], ['?', 'Shortcuts'],
+    [`${mod}+\\`, 'Hide / show sidebar'], ['Tab', 'Prepare / Preview (in a 3D view)'], ...(ownWindow ? [['Ctrl+Tab', 'Prepare / Preview'] as [string, string]] : []), ['Shift+Tab / Esc', 'Leave the 3D view'], ['?', 'Shortcuts'],
     ['0 … 6', 'Views: default, top, bottom, front, rear, left, right'], ['I / O', 'Zoom in / out'],
   ]],
   ['Prepare', [

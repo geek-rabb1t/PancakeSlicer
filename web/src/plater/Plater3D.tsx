@@ -99,6 +99,7 @@ export default function Plater3D() {
     });
     const controls = views.controls;
     let frame = 0;
+    let hidden = false;
     let moving = false;
     let settle: ReturnType<typeof setTimeout> | undefined;
     controls.addEventListener('start', () => { clearTimeout(settle); moving = true; });
@@ -109,40 +110,43 @@ export default function Plater3D() {
     const frames: { at: number; ms: number }[] = [];
     let rotateGizmo: RotateGizmo | null = null;
     let slantRingsRef: RotateGizmo | null = null;
+    const draw = () => {
+      if (!el.clientWidth || getState().tab !== 'prepare') return;
+      const t0 = performance.now();
+      if (uploads.length && !moving) uploadStep();
+      const motion = moving && [...meshes.values(), ...volumeMeshes.values()].some((m) => m.geometry.userData.motionLod) && !isPaint(getState().gizmo);
+      const ratio = pixelRatio(el.clientWidth, el.clientHeight) * (motion ? 0.5 : 1);
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+      showBedFor(bed, views.camera, viewOptions().gridlines);
+      if (bed) bed.visible = !assembly().on;
+      grid.group.visible = !assembly().on;
+      grid.layer.hidden = assembly().on;
+      views.ensureFinite();
+      rotateGizmo?.update();
+      slantRingsRef?.update();
+      renderer.render(scene, views.camera);
+      placeLabels();
+      grid.place(views.camera, el.clientWidth, el.clientHeight, viewOptions().gridlines);
+      if (flattenScene.children.length) {
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(flattenScene, views.camera);
+        renderer.autoClear = true;
+      }
+      if (measuring.scene.children.length || getState().gizmo === 'measure') {
+        measuring.frame();
+        renderer.autoClear = false;
+        renderer.render(measuring.scene, views.camera);
+        renderer.autoClear = true;
+      }
+      if (frames.length > 4096) frames.splice(0, 2048);
+      frames.push({ at: t0, ms: performance.now() - t0 });
+    };
     const render = () => {
       if (frame || !el.clientWidth || getState().tab !== 'prepare') return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!el.clientWidth || getState().tab !== 'prepare') return;
-        const t0 = performance.now();
-        if (uploads.length && !moving) uploadStep();
-        const motion = moving && [...meshes.values(), ...volumeMeshes.values()].some((m) => m.geometry.userData.motionLod) && !isPaint(getState().gizmo);
-        const ratio = pixelRatio(el.clientWidth, el.clientHeight) * (motion ? 0.5 : 1);
-        if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-        showBedFor(bed, views.camera, viewOptions().gridlines);
-        if (bed) bed.visible = !assembly().on;
-        grid.group.visible = !assembly().on;
-        grid.layer.hidden = assembly().on;
-        views.ensureFinite();
-        rotateGizmo?.update();
-        slantRingsRef?.update();
-        renderer.render(scene, views.camera);
-        placeLabels();
-        grid.place(views.camera, el.clientWidth, el.clientHeight, viewOptions().gridlines);
-        if (flattenScene.children.length) {
-          renderer.autoClear = false;
-          renderer.clearDepth();
-          renderer.render(flattenScene, views.camera);
-          renderer.autoClear = true;
-        }
-        if (measuring.scene.children.length || getState().gizmo === 'measure') {
-          measuring.frame();
-          renderer.autoClear = false;
-          renderer.render(measuring.scene, views.camera);
-          renderer.autoClear = true;
-        }
-        if (frames.length > 4096) frames.splice(0, 2048);
-        frames.push({ at: t0, ms: performance.now() - t0 });
+        draw();
       });
     };
 
@@ -1668,14 +1672,19 @@ void main() {
 
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight;
-      if (!w || !h) return;
+      const back = hidden;
+      hidden = !w || !h;
+      if (hidden) return;
       const size = renderer.getSize(new THREE.Vector2());
       const ratio = pixelRatio(w, h);
       if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
       if (size.x !== w || size.y !== h || renderer.domElement.width !== Math.floor(w * ratio)) renderer.setSize(w, h);
       views.resize(w, h);
       measuring.resize(w, h);
-      render();
+      if (!back) return render();
+      cancelAnimationFrame(frame);
+      frame = 0;
+      draw();
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);

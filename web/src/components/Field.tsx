@@ -5,7 +5,7 @@ import { createContext, memo, useContext, useEffect, useId, useRef, useState } f
 import type { ConfigValue, PresetType } from '../api/types';
 import { normalizeConfigValue } from '../config-values';
 import { sameValue } from '../state/value-equality';
-import { DESKTOP_ONLY, OPTIONS, splitKey, useTooltips, type OptionDef } from '../options';
+import { canOverride, DESKTOP_ONLY, OPTIONS, splitKey, useTooltips, type OptionDef } from '../options';
 import { effectiveConfig, getState, resetOption, setOption, toast, useStore } from '../state/store';
 import { fieldIssue, fieldNumber, fieldRange } from './field-validation';
 import { Glyph } from './Glyph';
@@ -139,14 +139,16 @@ export const Field = memo(function Field(props: {
   const modified = !!props.dirty;
   const sourced = props.source === 'auto' || props.source === 'printer', glyph = <SourceGlyph text={props.sourceText}/>;
   const glyphInUnit = sourced && !props.widget && NUMERIC.has(def.type) && !def.multiline && !(props.mixed && !unmixed);
+  const overridable = !!def.nullable && (props.overrideChecked !== undefined || canOverride(key));
   const checked = !props.overrideDisabled && (props.overrideChecked ?? (value != null && value !== 'nil' && value !== ''));
   const inherited = props.inheritedValue;
   const real = (v: ConfigValue | undefined) => v != null && v !== 'nil' && v !== '' ? v : undefined;
   const fallback = real(value) ?? real(elementOf(system, idx, vector)) ?? real(elementOf(inherited as ConfigValue | undefined, idx, vector)) ?? String(def.min !== undefined && Math.abs(def.min) < 1e9 ? def.min : 0);
   const isSwitch = def.type.replace(/s$/, '') === 'bool' && !FILAMENT_SLOT_KEYS.has(key);
-  const isOn = value === true || value === 'true' || value === '1' || value === 1;
-  const locked = !!props.disabled || !!def.readonly || (def.nullable && !checked);
-  const disabledReason = def.readonly ? 'This setting is locked in the current profile.' : props.disabled ? 'This setting isn\'t available with your current printer and print profile combination.' : def.nullable && !checked ? 'Turn on the override toggle first to customize this value.' : undefined;
+  const shown = def.nullable && !(overridable ? checked : real(value) !== undefined) ? fallback : value;
+  const isOn = shown === true || shown === 'true' || shown === '1' || shown === 1;
+  const locked = !!props.disabled || !!def.readonly || (overridable && !checked);
+  const disabledReason = def.readonly ? 'This setting is locked in the current profile.' : props.disabled ? 'This setting isn\'t available with your current printer and print profile combination.' : overridable && !checked ? 'Turn on the override toggle first to customize this value.' : undefined;
   const hint = CHOICE_HINTS[key]?.[asText(value)];
   const help = props.tooltip || def.tooltip;
 
@@ -156,7 +158,7 @@ export const Field = memo(function Field(props: {
       if (!(e.target as HTMLElement).closest('input, button')) commit(isOn ? '0' : '1');
     } : undefined}>
       <span className={`opt-label ${modified ? 'modified' : ''} ${props.hideLabel ? 'field-label-hidden' : ''}`} id={labelId}>
-        {def.nullable && <Check className="nullable-toggle" aria-label={`Override ${label}`} checked={checked} disabled={props.overrideDisabled}
+        {overridable && <Check className="nullable-toggle" aria-label={`Override ${label}`} checked={checked} disabled={props.overrideDisabled}
         onCheckedChange={(next) => { if (!next) commit('nil'); else if (!rejectField(asText(fallback), asText(value ?? ''), def, label)) commit(fallback); }} />}
         {props.hideLabel ? <span className="opt-label-text">{label}</span> : <LabelTip label={label} full={fullLabel}>
           <strong>{fullLabel}</strong>{hint && !help?.includes(hint) && <p>{hint}</p>}{help && <HelpText text={help} current={hint}/>}
@@ -164,13 +166,13 @@ export const Field = memo(function Field(props: {
           {!def.enum_values?.length && fieldRange(def) && <p className="info-meta">{fieldRange(def)}</p>}
           <code>{key}</code></LabelTip>}
       {props.overriddenBy && <span className="opt-object-dot" role="img" aria-label={`Also set on ${props.overriddenBy}`} title={`Also set on ${props.overriddenBy}`}/>}</span>
-      <fieldset ref={fieldRef} className="opt-field" aria-description={disabledReason} disabled={props.disabled || (def.nullable && !checked)}>
+      <fieldset ref={fieldRef} className="opt-field" aria-description={disabledReason} disabled={props.disabled || (overridable && !checked)}>
         <LabelId.Provider value={labelId}>
           {props.widget ?? (props.mixed && !unmixed
             ? <button type="button" className="field-mixed" aria-label={`${label}: mixed values ${props.mixed}; set one value`}
               onClick={() => { setUnmixed(true); requestAnimationFrame(() => fieldRef.current?.querySelector<HTMLElement>('input, button, [role=combobox]')?.focus()); }}>
               <span>Mixed</span><span className="field-mixed-values">{props.mixed}</span></button>
-            : <Widget def={def} label={label} value={def.nullable && !checked ? fallback : value} onCommit={commit} glyph={glyphInUnit ? glyph : undefined} />)}
+            : <Widget def={def} label={label} value={shown} onCommit={commit} glyph={glyphInUnit ? glyph : undefined} />)}
         </LabelId.Provider>
         {def.sidetext && (props.widget || !NUMERIC.has(def.type)) && <span className="opt-side">{def.sidetext}</span>}
         {modified && !props.scope && <button type="button" className="reset-icon field-reset" title={was} aria-label={`${label}: ${was}`}

@@ -75,7 +75,7 @@ jobs:
             if [ "$built" = "$GITHUB_SHA" ]; then exit 0; fi
           fi
           if [ "$(jq .isDraft release.json)" = true ]; then
-            stale=$(jq -r --arg n "$source" '[.assets[].name | select(startswith("PancakeSlicer-"))] | sort_by(. == $n)[]' release.json)
+            stale=$(jq -r --arg n "$source" '[.assets[].name | select(startswith("PancakeSlicer-") or startswith("pancake-"))] | sort_by(. == $n)[]' release.json)
             if [ -n "$stale" ] && [ "$stale" != "$source" ] && [ "$GITHUB_EVENT_NAME" != push ]; then
               echo "::error::the $TAG draft was built from ${built:-another commit}, start this run from the $TAG tag"; exit 1
             fi

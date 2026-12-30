@@ -219,20 +219,40 @@
 			"sub_path": "process/0.20mm Full orientation @FR3.json"
 		},
 		{
+			"name": "0.20mm Standard @FR3",
+			"sub_path": "process/0.20mm Standard @FR3.json"
+		},
+		{
 			"name": "0.20mm Smoothest tops @Hybrid",
 			"sub_path": "process/0.20mm Smoothest tops @Hybrid.json"
+		},
+		{
+			"name": "0.20mm Standard @Hybrid",
+			"sub_path": "process/0.20mm Standard @Hybrid.json"
 		},
 		{
 			"name": "0.20mm Smoothest tops @Prodcan3",
 			"sub_path": "process/0.20mm Smoothest tops @Prodcan3.json"
 		},
 		{
+			"name": "0.20mm Standard @Prodcan3",
+			"sub_path": "process/0.20mm Standard @Prodcan3.json"
+		},
+		{
 			"name": "0.20mm Smoothest tops @Tripod",
 			"sub_path": "process/0.20mm Smoothest tops @Tripod.json"
 		},
 		{
+			"name": "0.20mm Standard @Tripod",
+			"sub_path": "process/0.20mm Standard @Tripod.json"
+		},
+		{
 			"name": "0.20mm Smoothest tops @Wrist",
 			"sub_path": "process/0.20mm Smoothest tops @Wrist.json"
+		},
+		{
+			"name": "0.20mm Standard @Wrist",
+			"sub_path": "process/0.20mm Standard @Wrist.json"
 		}
 	],
 	"filament_list": [

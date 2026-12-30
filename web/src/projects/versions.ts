@@ -43,14 +43,13 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 }
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-const saved = new Map<string, Doc>();
+let saved: { id: string; doc: Doc } | null = null;
 let override: { id: string; change: VersionChange[] } | null = null;
-export const savedVersionBase = (id: string, doc: Doc) => { saved.set(id, doc); };
-export const forgetVersionBase = (id: string) => { saved.delete(id); };
-export const savedDocument = (id: string) => saved.get(id);
+export const savedVersionBase = (id: string, doc: Doc) => { saved = { id, doc }; };
+export const savedDocument = (id: string) => saved?.id === id ? saved.doc : undefined;
 export function changeForSave(id: string, doc: Doc, revision: number): VersionChange[] {
   if (override?.id === id) { const { change } = override; override = null; return change; }
-  const base = saved.get(id);
+  const base = savedDocument(id);
   return base ? describeChange(base, doc) : revision === 0 ? [{ label: 'Created' }] : [];
 }
 

@@ -93,7 +93,7 @@ func newServer(c Config, jobs *JobManager, catalog *resolve.Catalog) (*Server, h
 	s.reconcileStoredConnections("startup")
 	c.Live.onChange(func(before, after *Config) {
 		s.sends.retune(before, after)
-		if before.PrinterNetwork != after.PrinterNetwork {
+		if before.printerNetwork() != after.printerNetwork() {
 			go s.reconcileStoredConnections("printer network change")
 		}
 		if before.UploadCacheMB != after.UploadCacheMB {
@@ -188,6 +188,7 @@ func newServer(c Config, jobs *JobManager, catalog *resolve.Catalog) (*Server, h
 	mux.HandleFunc("GET /api/printer-connections/{printer}/qidi-box", s.qidiFilaments)
 	mux.HandleFunc("GET /api/printer-connections/{printer}/job-thumbnail", s.printerJobThumbnail)
 	mux.HandleFunc("GET /api/printer-connections/{printer}/camera/{camera}", s.printerCamera)
+	mux.HandleFunc("POST /api/printer-connections/{printer}/camera/{camera}", s.printerCameraOffer)
 	mux.HandleFunc("POST /api/printer-connections/test", s.testConnection)
 	mux.HandleFunc("POST /api/printer-connections/discover", s.discoverPrinters)
 	mux.HandleFunc("PUT /api/printer-connections/{printer}", s.putConnection)
@@ -213,6 +214,7 @@ func newServer(c Config, jobs *JobManager, catalog *resolve.Catalog) (*Server, h
 	s.mcpRoutes(mux)
 	s.libraryRoutes(mux)
 	s.libraryIORoutes(mux)
+	s.shareRoutes(mux)
 	mux.HandleFunc("POST /api/resolve", s.postResolve)
 	registerOptions(mux, c.Options, s.catalog, devResetEnabled())
 	if devResetEnabled() {

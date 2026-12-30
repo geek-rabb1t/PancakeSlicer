@@ -443,7 +443,7 @@ var mcpAdvice = map[string]string{
 	"bed_not_cleared":               "camera_snapshot to check the plate, then pass bed_cleared=true",
 	"library_invalid":               "library action=record shows the profile it names",
 	"last_admin":                    "revoke the other tokens first",
-	"print_mismatch":                "ask the user, then pass the problem text in accept",
+	"print_mismatch":                "ask the user, then pass the problem text in accept, or in options.accept for send_job",
 	"print_incompatible":            "slice_model for this printer",
 	"printer_not_ready":             "printer_status",
 	"revision_conflict":             "read it again and retry",

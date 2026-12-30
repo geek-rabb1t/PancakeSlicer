@@ -54,7 +54,7 @@ export default function CreatePrinter({ close }: { close(): void }) {
   const write = async () => {
     const id = `profile:${randomId()}`;
     let record: PrinterRecord;
-    if (fromCurrent) record = { ...current!, id, name, revision: 0, archived: undefined, slots: current!.slots.map((slot, i) => ({ ...slot, id: `slot:${id}:${slot.tray || i}` })) };
+    if (fromCurrent) record = { ...current!, id, name, revision: 0, archived: undefined, slots: current!.slots.map((slot, i, all) => ({ ...slot, id: `slot:${id}:${slot.tray && all.findIndex((x) => x.tray === slot.tray) === i ? slot.tray : i}` })) };
     else {
       const variant = await variantFor(model!, diameter);
       if (!variant) throw new Error(`Oops! ${model!.id} doesn't have a nozzle variant in the catalog.`);

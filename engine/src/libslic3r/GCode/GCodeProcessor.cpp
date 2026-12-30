@@ -426,6 +426,11 @@ void GCodeProcessor::TimeMachine::calculate_time(GCodeProcessorResult& result, P
         add_block_time(block_time, block.prepare_stage, block.layer_id);
         if (block.skippable_type != SkipType::stNone)
             result.skippable_part_time[block.skippable_type] += own_time;
+        if (block.move_id == 0) {
+            if (mode != PrintEstimatedStatistics::ETimeMode::Normal)
+                cache_line_time(block.g1_line_id, block.remaining_internal_g1_lines);
+            continue;
+        }
         result.moves[block.move_id].time[static_cast<size_t>(mode)] = block_time;
 
         if (mode == PrintEstimatedStatistics::ETimeMode::Normal) {
@@ -6991,6 +6996,8 @@ void GCodeProcessor::calculate_time(GCodeProcessorResult& result, size_t keep_la
         m_options_z_corrector.remap_move_id(remap_move_id(*id));
     for (size_t i = 0; i < static_cast<size_t>(PrintEstimatedStatistics::ETimeMode::Count); ++i) {
         for (GCodeProcessor::TimeBlock& block : m_time_processor.machines[i].blocks) {
+            if (block.move_id == 0)
+                continue;
             auto it = std::lower_bound(m_actual_speed_id_map.begin(), m_actual_speed_id_map.end(), block.move_id,
                                        [](const std::pair<unsigned int, unsigned int>& entry, unsigned int id) { return entry.first < id; });
             block.move_id = (it != m_actual_speed_id_map.end() && it->first == block.move_id) ?

@@ -167,6 +167,7 @@ export const profileHolds = (type: 'machine' | 'filament' | 'process', key: stri
   const records = OPTIONS[key]?.records;
   return records ? records.includes(RECORD_OF[type]) : !!OPTIONS[key];
 };
+export const canOverride = (key: string) => !!OPTIONS[key]?.nullable && key.startsWith('filament_') && !!OPTIONS[key.slice('filament_'.length)];
 export const isHidden = (key: string) => REMOVED_KEYS.has(key) || HIDDEN.test(key);
 
 export const DESKTOP_ONLY = new Set(['post_process', 'slicing_pipeline_plugin']);

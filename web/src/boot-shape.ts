@@ -10,7 +10,7 @@ export interface BootShape { network: boolean; project?: string; printer: string
   picker?: { vendor: string; model: string; variant: string; nozzle?: number; nozzles?: number[] };
   projects?: number;
   theme?: string; canvas?: string; sidebar?: string; previewSidebar?: string;
-  folders?: string[]; notice?: BootNotice; connections?: ConnectionSnapshot }
+  folders?: string[]; notice?: BootNotice; connections?: ConnectionSnapshot; share?: boolean }
 
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const offerValid = (o: SlotOfferWire | undefined) => !!o && !!o.strip && strings(o.strip.filaments) && Array.isArray(o.strip.colours) && typeof o.strip.mixes === 'object'
@@ -39,3 +39,4 @@ export const bootNotice = (project: string | null | undefined): BootNotice | nul
 export const bootConnections = (): ConnectionSnapshot | undefined => shape?.connections;
 export const bootProjects = (): number | undefined => shape?.projects;
 export const bootFolders = (): string[] => shape?.folders ?? [];
+export const bootShare = (): boolean => shape?.share === true;

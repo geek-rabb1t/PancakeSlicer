@@ -14,11 +14,12 @@ import { canPaint, togglePaint, type PaintKind } from '../plater/paint';
 import { cutBlocked, toggleCut } from '../plater/cut';
 import { addPlate, canAddPlate, duplicatePlate, exportAll, exportablePlates, sliceAll } from '../plater/plates';
 import { assembly, setAssembly } from '../plater/assembly';
-import { openGcode } from '../preview/jump';
+import { activePreviewFile, openGcode } from '../preview/jump';
 import { setThemePref } from '../theme';
 import { canEditLayers } from '../components/LayerHeight';
 import { exportKind } from '../export-format';
 import { openSettings } from '../app-settings/open';
+import { ownWindow } from '../keys';
 import { registerCommand, registerProvider, type Command } from './registry';
 import { reportProblem } from '../build-info';
 
@@ -61,7 +62,7 @@ export const CORE: Command[] = [
   { id: 'file.configs', title: 'Import profiles…', group: 'File', keywords: 'presets bundle configs', run: () => setState({ presetUx: { kind: 'import' } }) },
   { id: 'file.export', get title() { return exportTitle(); }, group: 'File', keys: 'Mod+G', keywords: 'download save sliced file gcode 3mf', enabled: exportable, run: () => void download(), boost: 80 },
   { id: 'file.exportgcode', title: 'Export plain G-code (.gcode)', group: 'File', keywords: 'download save raw plain gcode', enabled: () => outputKind(s()) === 'gcode.3mf' ? exportable() : 'Printer already exports plain G-code', run: () => void download('gcode') },
-  { id: 'file.send', title: 'Print — send to printer…', group: 'File', keywords: 'send upload printer bambu octoprint prusalink', enabled: () => printers() === true ? exportable() : printers(), run: app('send'), boost: 80 },
+  { id: 'file.send', title: 'Print — send to printer…', group: 'File', keywords: 'send upload printer bambu octoprint prusalink', enabled: () => { const on = printers(), opened = activePreviewFile(s()); return on !== true ? on : opened ? opened.ready || 'This file has no toolpaths to print' : exportable(); }, run: app('send'), boost: 80 },
   { id: 'file.sliceandsend', title: 'Slice and send…', group: 'File', keywords: 'print upload printer', enabled: () => printers() === true ? !busy(s()) && (outsideVolumeWarning() ?? objects()) : printers(), run: () => void sliceAndSend() },
   { id: 'file.exportall', title: 'Export all plates', group: 'File', enabled: () => s().projectPlates.length > 1 ? !busy(s()) && exportablePlates(s()).length > 0 || 'Slice the plates first' : 'One plate only', run: () => void exportAll() },
   { id: 'file.stl', title: 'Export all objects as one STL…', group: 'File', keywords: 'mesh', enabled: objects, run: () => void import('../exportStl').then((m) => m.exportStl(false, false)) },
@@ -155,6 +156,7 @@ export const CORE: Command[] = [
   { id: 'calib.save', title: 'Calibrate: Save result', group: 'Calibration', keywords: 'pressure advance temperature flow retraction', enabled: () => !!latestCalibration(s()) || 'Slice a calibration test first', run: () => { const run = latestCalibration(s()); if (run) setState({ calibDialog: `save:${run.test}` }); } },
 
   { id: 'key.tab', title: 'Prepare / Preview (in a 3D view)', group: 'View', keys: 'Tab' },
+  ...(ownWindow ? [{ id: 'key.switch', title: 'Prepare / Preview', group: 'View', keys: 'Ctrl+Tab' }] : []),
   { id: 'key.views', title: 'Views', group: 'View', keys: '0 … 6' },
   { id: 'key.leave', title: 'Leave the 3D view', group: 'View', keys: 'Shift+Tab / Esc' },
   { id: 'key.zoom', title: 'Zoom in / out', group: 'View', keys: 'I / O' },

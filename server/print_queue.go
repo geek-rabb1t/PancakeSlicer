@@ -317,7 +317,7 @@ func (s *Server) queueView(ctx context.Context) (printQueueView, error) {
 				}
 				m := t.match(lib, rec, nil)
 				row.Matches = append(row.Matches, m)
-				if item.Transfer == "" && view.Next[t.cfg.Printer] == "" && (m.Compatible || item.Printer != "" && !m.blocked()) {
+				if item.Transfer == "" && view.Next[t.cfg.Printer] == "" && (m.Compatible || item.Printer != "") && !m.blocked() {
 					view.Next[t.cfg.Printer] = item.ID
 				}
 			}
@@ -353,6 +353,10 @@ func (s *Server) getQueuedPrint(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) queueTarget(w http.ResponseWriter, r *http.Request, rec *printRecord, printer string) bool {
+	if rec.Broken {
+		fail(w, 409, "print_incompatible", rec.Fault)
+		return false
+	}
 	if printer == "" {
 		return true
 	}
@@ -387,7 +391,10 @@ func (s *Server) queuePrint(w http.ResponseWriter, r *http.Request) {
 		options = *body.Options
 	}
 	filename := options.Filename
-	options.Printer, options.Start, options.Filename, options.Override, options.Trays, options.DryRun = "", nil, "", nil, nil, false
+	options.Printer, options.Start, options.Filename, options.Override, options.Accept, options.Trays, options.DryRun = "", nil, "", nil, nil, nil, false
+	if options.ExternalChange != nil && *options.ExternalChange {
+		options.ExternalChange = nil
+	}
 	var rec *printRecord
 	var err error
 	if body.Job != "" {
@@ -566,7 +573,7 @@ func (s *Server) startPrint(w http.ResponseWriter, r *http.Request, id string, b
 			return
 		}
 	}
-	options.Printer, options.Start, options.Trays = p.Printer, ptr(true), map[int]string{}
+	options.Printer, options.Start, options.Accept, options.Trays = p.Printer, ptr(true), body.Accept, map[int]string{}
 	picked := map[int]int{}
 	for _, slot := range match.Slots {
 		if slot.Tray == nil {
@@ -575,7 +582,8 @@ func (s *Server) startPrint(w http.ResponseWriter, r *http.Request, id string, b
 		options.Trays[slot.Filament] = slot.Tray.Key
 		if !slot.Matched {
 			options.Override = append(options.Override, slot.Slot)
-		} else if n, err := strconv.Atoi(slot.Tray.Key); err == nil {
+		}
+		if n, err := strconv.Atoi(slot.Tray.Key); err == nil {
 			picked[slot.Filament-1] = n
 		}
 	}

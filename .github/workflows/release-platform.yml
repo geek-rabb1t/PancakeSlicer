@@ -71,7 +71,7 @@ jobs:
           key: electron-${{ inputs.target }}-${{ hashFiles('desktop/package-lock.json') }}
       - name: Install runtime libraries
         if: inputs.os == 'linux' && (!inputs.reference-only || steps.refcheck.outputs.hit == 'false')
-        run: .github/scripts/build/apt-install.sh patchelf rpm fakeroot --engine-libs
+        run: .github/scripts/build/apt-install.sh patchelf rpm fakeroot libarchive-tools --engine-libs
       - name: Check Rosetta
         if: inputs.target == 'mac-x64'
         run: arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
@@ -182,6 +182,7 @@ jobs:
           path: |
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+            desktop/dist/*.pkg.tar.xz
             desktop/dist/*.tar.gz
             desktop/dist/*.dmg
             desktop/dist/*.exe
@@ -190,7 +191,7 @@ jobs:
       - name: Attach installers to draft release
         if: "!inputs.reference-only && env.PUBLISH == 'true'"
         env: {GH_TOKEN: '${{ github.token }}'}
-        run: .github/scripts/build/attach.sh desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.tar.gz desktop/dist/*.dmg desktop/dist/*.exe desktop/dist/*.zip desktop/build/PancakeSlicer-*-qualification.zip
+        run: .github/scripts/build/attach.sh desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.pkg.tar.xz desktop/dist/*.tar.gz desktop/dist/*.dmg desktop/dist/*.exe desktop/dist/*.zip desktop/build/PancakeSlicer-*-qualification.zip
       - name: Build and test Docker image
         if: "!inputs.reference-only && inputs.os == 'linux'"
         run: |

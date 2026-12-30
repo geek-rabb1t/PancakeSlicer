@@ -109,7 +109,7 @@
 	"rotary_firmware_rtcp": "0",
 	"rotary_inverse_time_feed": "1",
 	"nonplanar_max_tilt": "60",
-	"default_print_profile": "0.20mm Smoothest tops @Prodcan3",
+	"default_print_profile": "0.20mm Standard @Prodcan3",
 	"printer_model": "Prodcan3 5-axis BC table",
 	"printer_variant": "0.4",
 	"default_filament_profile": [

@@ -741,6 +741,9 @@ func (s *Server) planImport(presets []parsedPreset, lib *resolve.Library) []impo
 					}
 				}
 				model := firstText(values["printer_model"])
+				if parent, _ := variantOf(c, root); model == "" && parent != nil {
+					model = parent.ID
+				}
 				if model == "" {
 					model = regexp.MustCompile(`\s+[\d.]+\s+nozzle$`).ReplaceAllString(root, "")
 				}

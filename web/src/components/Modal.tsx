@@ -19,6 +19,7 @@ function focusFirst(root: HTMLElement) {
 
 let openModals = 0;
 const modalListeners = new Set<() => void>();
+export const modalOpen = () => openModals > 0;
 const countModal = (d: number) => { openModals += d; modalListeners.forEach((l) => l()); };
 export const useModalCount = () => useSyncExternalStore((l) => { modalListeners.add(l); return () => void modalListeners.delete(l); }, () => openModals);
 function Counted() { useEffect(() => { countModal(1); return () => countModal(-1); }, []); return null; }

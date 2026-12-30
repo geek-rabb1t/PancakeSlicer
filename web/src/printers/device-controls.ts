@@ -14,6 +14,7 @@ type ControlMachine = Machine<ControlState, ControlEvent, ControlContext>;
 
 const SETTLE_MS = 250;
 const RETRY_WINDOW_MS = 30_000;
+const HOLD_MS = 2500;
 
 const queues = new Map<string, Promise<void>>();
 function enqueue(printer: string, work: () => Promise<void>) {
@@ -60,12 +61,12 @@ function create(printer: string, command: DeviceCommand): ControlMachine {
       pending: { on: { COMMIT: replace, START: [{ target: 'sending', guard: mine }, late], DONE: late, RETRY: late, FAIL: late } },
       sending: { on: { COMMIT: { action: (_, e) => ({ next: e.value }) },
         DONE: [{ target: 'queued', guard: (c, e) => mine(c, e) && c.next !== null, action: (c) => ({ value: c.next, next: null, request: c.request + 1 }) },
-          { target: 'applied', guard: mine, action: () => ({ value: null }) }, late],
+          { target: 'applied', guard: mine }, late],
         RETRY: [{ target: 'retrying', guard: mine, action: (c) => ({ value: c.next ?? c.value, next: null }) }, late],
         FAIL: [{ target: 'failed', guard: mine, action: (_, e) => ({ value: null, next: null, error: e.error }) }, late],
         START: late } },
       retrying: { on: { COMMIT: replace, START: [{ target: 'sending', guard: mine }, late], DONE: late, RETRY: late, FAIL: late } },
-      applied: { on: { COMMIT: queue, START: late, DONE: late, RETRY: late, FAIL: late } },
+      applied: { after: { ms: HOLD_MS, target: 'idle', action: () => ({ value: null }) }, on: { COMMIT: queue, START: late, DONE: late, RETRY: late, FAIL: late } },
       failed: { on: { COMMIT: queue, START: late, DONE: late, RETRY: late, FAIL: late } },
     },
   });
@@ -83,10 +84,10 @@ function machineOf(printer: string, command: DeviceCommand): ControlMachine {
 
 export function useDeviceControl(printer: string, command: DeviceCommand, reported: number | undefined) {
   const m = machineOf(printer, command), snap = useMachine(m);
-  const inFlight = snap.value === 'queued' || snap.value === 'pending' || snap.value === 'sending' || snap.value === 'retrying';
+  const held = snap.value !== 'idle' && snap.value !== 'failed';
   return {
     state: snap.value,
-    value: inFlight ? (snap.context.next ?? snap.context.value ?? reported) : reported,
+    value: held ? (snap.context.next ?? snap.context.value ?? reported) : reported,
     error: snap.value === 'failed' ? snap.context.error : snap.value === 'retrying' ? 'Printer\'s a bit busy — we\'ll try sending again in a sec…' : null,
     commit: (value: number) => m.send({ type: 'COMMIT', value }),
   };

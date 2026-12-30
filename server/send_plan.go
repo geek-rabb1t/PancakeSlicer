@@ -181,6 +181,32 @@ func (plan sendPlan) mapping(override []string) ([]int, []bambuTrayAddress, *sen
 	return v0, v1, nil
 }
 
+func (plan sendPlan) sharesExternal() bool {
+	used := map[int]int{}
+	for _, row := range plan.Slots {
+		if row.Used && row.tray != nil && row.tray.Kind == "external" {
+			if used[row.tray.ID]++; used[row.tray.ID] > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (plan sendPlan) addressExternal(addresses []bambuTrayAddress, trays []AMSTray) {
+	externals := 0
+	for _, t := range trays {
+		if t.Kind == "external" {
+			externals++
+		}
+	}
+	for i, row := range plan.Slots {
+		if externals == 1 && row.Used && row.tray != nil && row.tray.Kind == "external" {
+			addresses[i] = bambuTrayAddress{255, 0}
+		}
+	}
+}
+
 func containsString(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {

@@ -1,6 +1,6 @@
 import { openUrlImport } from './url-import';
 import { UrlImportHost } from './components/UrlImport';
-import { Modal, ModalTitle } from './components/Modal';
+import { Modal, ModalTitle, modalOpen } from './components/Modal';
 import { openPalette } from './commands/registry';
 import { openSettings } from './app-settings/open';
 import { Suspense, useEffect, useRef, useState, type ComponentType } from 'react';
@@ -15,6 +15,7 @@ import { SidebarSkeleton } from './components/SidebarSkeleton';
 import WorkspaceRail from './components/WorkspaceRail';
 import { AskHost } from './components/Ask';
 import { StepImportHost } from './components/StepImportDialog';
+import { SharedFolderHost } from './components/SharedFolder';
 import { TopBar } from './components/TopBar';
 import { graphicsCapability, graphicsWarm } from './browser-support';
 const overlays = () => import('./components/CanvasOverlays'), heights = () => import('./components/LayerHeight');
@@ -52,7 +53,7 @@ const ProjectBanner = preloadable(() => import('./projects/ProjectBanner').then(
 const Plater3D = preloadable(() => Promise.all([import('./plater/Plater3D'), threeReady, graphicsWarm])
   .then(([m]) => graphicsCapability().webgl2 ? m : { default: NoGraphics }));
 import { deleteAll, getState, isSelected, removeSelected, setState, subscribeStore, togglePrintable, updateInstances, useStore, type Instance, type PlateObject } from './state/store';
-import { inText, ownsKeys } from './keys';
+import { inLayer, inText, ownsKeys } from './keys';
 import { copySelection, cutSelection, pasteClipboard, selectAll, startRename } from './edit';
 const ContextMenu = preloadable(() => import('./components/ContextMenu'));
 const MeasurePanel = preloadable(() => import('./components/MeasurePanel'));
@@ -104,6 +105,12 @@ function nudge(key: string, fine: boolean) {
   return true;
 }
 
+function pickAll() {
+  const { cut } = getState();
+  if (cut?.editing) setCut({ selectedConnectors: (cut.connectors ?? []).map((_, i) => i) });
+  else selectAll();
+}
+
 function NoGraphics() {
   const graphics = graphicsCapability();
   return graphics.webgl2 ? null : <div className="canvas-unavailable" role="alert">{graphics.reason}</div>;
@@ -125,6 +132,11 @@ function focusSoon(find: () => HTMLElement | null | undefined, frames = 60) {
   };
   requestAnimationFrame(() => step(frames));
 }
+
+const switchView = () => {
+  if (getState().tab === 'prepare') openPreview(); else setState({ tab: 'prepare' });
+  focusSoon(visibleCanvas);
+};
 
 export default function App() {
   const setupOpen = useSetup((s) => s.value !== 'closed');
@@ -177,10 +189,18 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const tab = getState().tab;
+      if (e.key === 'Tab') {
+        if (e.metaKey || !['prepare', 'preview'].includes(tab) || modalOpen() || document.querySelector('[aria-modal="true"]') || inLayer(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) switchView();
+        return;
+      }
+      if (e.shiftKey) return;
       const find = e.key.toLowerCase() === 'f' && tab !== 'settings';
-      const slicing = e.key === 'Enter' && ['prepare', 'preview'].includes(tab) && !(e.target instanceof Element && e.target.closest('[role="dialog"],dialog,[role="menu"],[role="listbox"]'));
+      const slicing = e.key === 'Enter' && ['prepare', 'preview'].includes(tab) && !inLayer(e);
       if (!find && !slicing) return;
       e.preventDefault();
       e.stopPropagation();
@@ -210,8 +230,7 @@ export default function App() {
       else if (ctrl && e.key.toLowerCase() === 's') void saveProject(e.shiftKey);
       else if (ctrl && e.key.toLowerCase() === 'g') download();
       else if (ctrl && e.key === 'Delete') deleteAll();
-      else if (ctrl && e.key.toLowerCase() === 'a' && !e.shiftKey && getState().cut?.editing) { const c = getState().cut!; setCut({ selectedConnectors: (c.connectors ?? []).map((_, i) => i) }); }
-      else if (ctrl && e.key.toLowerCase() === 'a' && !e.shiftKey) selectAll();
+      else if (ctrl && e.key.toLowerCase() === 'a' && !e.shiftKey) pickAll();
       else if (ctrl && e.shiftKey && e.key === 'Enter') toggleViewOption('wireframe');
       else if (ctrl && e.key.toLowerCase() === 'e' && getState().tab === 'prepare') toggleViewOption('labels');
       else if (ctrl && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) copySelection();
@@ -221,8 +240,7 @@ export default function App() {
       else if (ctrl) return;
       else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && document.activeElement instanceof HTMLCanvasElement) {
         e.preventDefault();
-        if (getState().tab === 'prepare') openPreview(); else setState({ tab: 'prepare' });
-        focusSoon(visibleCanvas);
+        switchView();
       }
       else if (!prepare) return;
       else if (getState().gizmo === 'measure' && (e.key === 'Delete' || e.key === 'Backspace')) setMeasure({});
@@ -299,11 +317,24 @@ export default function App() {
   useEffect(() => {
     let middleUp = -Infinity;
     const onPointerUp = (e: PointerEvent) => { if (e.button === 1) middleUp = performance.now(); };
+    const taken = (e: Event) => {
+      const s = getState();
+      return e.target instanceof Element && !!e.target.closest('input,select,textarea,[contenteditable="true"],[role="dialog"],dialog')
+        || modalOpen() || !!(s.dialog || s.flushDialog || s.appDialog || s.calibDialog || s.sessionDialog);
+    };
+    const onCopy = (e: ClipboardEvent) => {
+      if (taken(e) || window.getSelection()?.toString()) return;
+      if (e.type === 'copy') copySelection();
+      else if (getState().tab === 'prepare') cutSelection();
+    };
+    const onSelectAll = (e: Event) => {
+      if (e.target !== document.body || taken(e) || getState().tab !== 'prepare') return;
+      pickAll();
+      e.preventDefault();
+    };
     const onPaste = (e: ClipboardEvent) => {
       const s = getState();
-      if (e.target instanceof Element && e.target.closest('input,select,textarea,[contenteditable="true"],[role="dialog"],dialog')) return;
-      if (performance.now() - middleUp < 500) return;
-      if (s.dialog || s.flushDialog || s.appDialog || s.calibDialog || s.sessionDialog) return;
+      if (taken(e) || performance.now() - middleUp < 500) return;
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => /\.(stl|obj|3mf|step|stp)$/i.test(f.name));
       e.preventDefault();
       if (files.length) void importFiles(files, { direct: true });
@@ -314,9 +345,15 @@ export default function App() {
       }
     };
     window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('cut', onCopy);
+    window.addEventListener('selectstart', onSelectAll);
     window.addEventListener('paste', onPaste);
     return () => {
       window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('cut', onCopy);
+      window.removeEventListener('selectstart', onSelectAll);
       window.removeEventListener('paste', onPaste);
     };
   }, []);
@@ -406,6 +443,7 @@ export default function App() {
       <Suspense fallback={null}><ControlHints /></Suspense>
       <AskHost />
       <StepImportHost />
+      <SharedFolderHost />
       <Suspense fallback={null}><Toast /></Suspense>
     </div>
   );

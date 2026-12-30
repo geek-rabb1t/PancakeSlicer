@@ -926,6 +926,8 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
         return Point(scale_(wipe_tower_pt.x() - gcodegen.origin()(0)), scale_(wipe_tower_pt.y() - gcodegen.origin()(1)));
     }
 
+    static double purge_flow(double max_volumetric_speed) { return max_volumetric_speed > 0. ? max_volumetric_speed : 4.; }
+
     static float get_outer_wall_volumetric_speed(const FullPrintConfig& config, const Print& print, int filament_id, int filament_variant_idx, int extruder_id) {
         float outer_wall_volumetric_speed = 0;
         float filament_max_volumetric_speed = config.filament_max_volumetric_speed.get_at(filament_variant_idx);
@@ -938,7 +940,7 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
         Flow outer_wall_flow = Flow(outer_wall_line_width, config.layer_height, config.nozzle_diameter.get_at(extruder_id));
         float outer_wall_speed = print.default_region_config().outer_wall_speed.get_at(extruder_id);
         outer_wall_volumetric_speed = outer_wall_speed * outer_wall_flow.mm3_per_mm();
-        if (outer_wall_volumetric_speed > filament_max_volumetric_speed)
+        if (filament_max_volumetric_speed > 0 && (outer_wall_volumetric_speed <= 0 || outer_wall_volumetric_speed > filament_max_volumetric_speed))
             outer_wall_volumetric_speed = filament_max_volumetric_speed;
         return outer_wall_volumetric_speed;
     }
@@ -1530,7 +1532,7 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
                         size_t fi = gcodegen.get_filament_config_index(idx);
                         flush_v_speed[idx] = m_print_config->filament_flush_volumetric_speed.get_at(fi);
                         if (flush_v_speed[idx] == 0)
-                            flush_v_speed[idx] = m_print_config->filament_max_volumetric_speed.get_at(fi);
+                            flush_v_speed[idx] = purge_flow(m_print_config->filament_max_volumetric_speed.get_at(fi));
                         flush_temps[idx] = use_fast_flush ? m_print_config->filament_flush_temp_fast.get_at(fi)
                                                           : m_print_config->filament_flush_temp.get_at(fi);
                         if (flush_temps[idx] == 0)
@@ -1599,7 +1601,7 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
                 check_add_eol(start_pos_str);
                 wipe_next_start_point_str = start_pos_str;
             } else {
-                Vec3f gcode_last_pos;
+                Vec3f gcode_last_pos = gcodegen.writer().get_position().cast<float>() - Vec3f(plate_origin_2d.x(), plate_origin_2d.y(), 0.f);
                 GCodeProcessor::get_last_position_from_gcode(toolchange_gcode_str, gcode_last_pos);
                 Vec2f       gcode_last_pos2d{gcode_last_pos[0], gcode_last_pos[1]};
                 Point       gcode_last_pos2d_object = gcodegen.gcode_to_point(gcode_last_pos2d.cast<double>() + plate_origin_2d.cast<double>());
@@ -11376,7 +11378,7 @@ void GCode::emit_conformal_moves(std::string &gcode, const ExtrusionPathConforma
                                                                   NOZZLE_CONFIG(small_perimeter_speed).get_abs_value(NOZZLE_CONFIG(outer_wall_speed));
 
     const bool   curved_top  = path.role() == erTopSolidInfill && path.patch_id >= 0;
-    const double speed_scale = curved_top ? 0.01 * m_config.nonplanar_top_speed_factor.value : 1.;
+    const double speed_scale = curved_top ? 0.01 * std::max(10., m_config.nonplanar_top_speed_factor.value) : 1.;
     if (speed_scale > 1.)
         speed *= speed_scale;
     if (const std::vector<double> &tilt_flow = m_config.nonplanar_tilt_flow.values;
@@ -13112,7 +13114,7 @@ void GCode::_extrude(std::string &gcode, const ExtrusionPath &path, const std::s
     const double flow_speed_limit = max_flow > 0. && _mm3_per_mm > 0. ? max_flow / _mm3_per_mm : std::numeric_limits<double>::max();
     if (speed == 0)
         speed = max_flow / _mm3_per_mm;
-    const double curved_shell_speed = z_absolute && path.nonplanar_source ? 0.01 * m_config.nonplanar_curved_shell_speed.value : 1.;
+    const double curved_shell_speed = z_absolute && path.nonplanar_source ? 0.01 * std::max(10., m_config.nonplanar_curved_shell_speed.value) : 1.;
     if (curved_shell_speed > 1.)
         speed *= curved_shell_speed;
 
@@ -14646,7 +14648,9 @@ void GCode::update_placeholder_parser_with_variant_params()
         return dst;
     };
 
-    this->placeholder_parser().set("filament_max_volumetric_speed",       new ConfigOptionFloats(remap_by_filament(m_config.filament_max_volumetric_speed)));
+    auto filament_max_v = remap_by_filament(m_config.filament_max_volumetric_speed);
+    std::transform(filament_max_v.begin(), filament_max_v.end(), filament_max_v.begin(), purge_flow);
+    this->placeholder_parser().set("filament_max_volumetric_speed",       new ConfigOptionFloats(filament_max_v));
     this->placeholder_parser().set("filament_pre_cooling_temperature",    new ConfigOptionInts(remap_by_filament(m_config.filament_pre_cooling_temperature)));
     this->placeholder_parser().set("filament_pre_cooling_temperature_nc", new ConfigOptionInts(remap_by_filament(m_config.filament_pre_cooling_temperature_nc)));
     this->placeholder_parser().set("filament_cooling_before_tower",       new ConfigOptionFloats(remap_by_filament(m_config.filament_cooling_before_tower)));
@@ -14672,7 +14676,6 @@ void GCode::update_placeholder_parser_with_variant_params()
     {
         bool use_fast_flush = m_config.prime_volume_mode == PrimeVolumeMode::pvmFast;
         auto flush_v_speed  = remap_by_filament(m_config.filament_flush_volumetric_speed);
-        auto filament_max_v = remap_by_filament(m_config.filament_max_volumetric_speed);
         auto flush_temps    = remap_by_filament(use_fast_flush ? m_config.filament_flush_temp_fast
                                                                : m_config.filament_flush_temp);
         for (size_t i = 0; i < num_filaments; ++i) {
@@ -14953,7 +14956,7 @@ std::string GCode::set_extruder(unsigned int new_filament_id, double print_z, bo
             size_t fi = get_filament_config_index(idx);
             flush_v_speed[idx] = m_print->config().filament_flush_volumetric_speed.get_at(fi);
             if (flush_v_speed[idx] == 0)
-                flush_v_speed[idx] = m_print->config().filament_max_volumetric_speed.get_at(fi);
+                flush_v_speed[idx] = purge_flow(m_print->config().filament_max_volumetric_speed.get_at(fi));
             flush_temps[idx] = use_fast_flush ? m_print->config().filament_flush_temp_fast.get_at(fi)
                                               : m_print->config().filament_flush_temp.get_at(fi);
             if (flush_temps[idx] == 0)
