@@ -193,11 +193,11 @@ bool continuous_curved_top_clear(const ExtrusionPath &path, const NonplanarClear
     return continuous_curved_top_clear(std::vector<ExtrusionPath>{path}, head);
 }
 
-bool continuous_curved_top_clear(const std::vector<ExtrusionPath> &paths, const NonplanarClearanceModel &head)
+bool continuous_curved_top_clear(const std::vector<ExtrusionPath> &paths, const NonplanarClearanceModel &head, bool one_line)
 {
     if (paths.empty()) return false;
     for (size_t i = 0; i < paths.size(); ++i)
-        if (paths[i].polyline.points.size() < 2 || (i > 0 && paths[i - 1].last_point3() != paths[i].first_point3()))
+        if (paths[i].polyline.points.size() < 2 || (one_line && i > 0 && paths[i - 1].last_point3() != paths[i].first_point3()))
             return false;
     const bool flow_height = std::all_of(paths.begin(), paths.end(), [](const ExtrusionPath &path) { return path.continuous_top; });
     const auto pieces = split_paths(paths, .1, .01);

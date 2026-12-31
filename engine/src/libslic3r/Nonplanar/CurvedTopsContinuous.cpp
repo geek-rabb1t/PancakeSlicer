@@ -2,6 +2,7 @@
 #include "Atom/stripes.h"
 #include "SpiralTop.hpp"
 #include "BeadModel.hpp"
+#include "RingOrder.hpp"
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/ExPolygon.hpp"
 #include "libslic3r/Surface.hpp"
@@ -302,5 +303,131 @@ void make_continuous_curved_tops(const PrintObject &object, const std::vector<La
         region->fills.entities.push_back(collection);
     }
     BOOST_LOG_TRIVIAL(info)<<"Continuous curved tops: "<<generated.size()<<" shells in "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" s";
+}
+
+void join_curved_top_rings(const PrintObject &object, const std::vector<Layer*> &shells)
+{
+    constexpr float Same = 0.01f;
+    const auto is_ring = [](const ExtrusionPath &path) {
+        return path.role() == erTopSolidInfill && path.nonplanar_source && !path.continuous_top;
+    };
+    std::function<void(ExtrusionEntityCollection &, const Key &, size_t)> drop_rings = [&](ExtrusionEntityCollection &collection, const Key &id, size_t r) {
+        auto &entities = collection.entities;
+        entities.erase(std::remove_if(entities.begin(), entities.end(), [&](ExtrusionEntity *entity) {
+            if (auto *child = dynamic_cast<ExtrusionEntityCollection *>(entity)) {
+                drop_rings(*child, id, r);
+                if (!child->entities.empty())
+                    return false;
+            } else {
+                bool all = true;
+                paths(*entity, [&](const ExtrusionPath &path) { all &= is_ring(path) && key(path, r) == id; });
+                if (!all)
+                    return false;
+            }
+            delete entity;
+            return true;
+        }), entities.end());
+    };
+    const auto same = [Same](const ExtrusionPath &a, float width, float height) {
+        return std::abs(a.width - width) < Same && std::abs(a.height - height) < Same;
+    };
+    for (Layer *layer : shells)
+        for (size_t r = 0; r < layer->region_count(); ++r) {
+            LayerRegion *region = layer->get_region(int(r));
+            if (!nonplanar_top_concentric(object.config().nonplanar_mode.value, region->region().config()))
+                continue;
+            std::map<Key, ExtrusionEntitiesPtr> tops;
+            paths(region->fills, [&](const ExtrusionPath &path) {
+                if (!is_ring(path) || path.polyline.points.size() < 2)
+                    return;
+                ExtrusionEntitiesPtr &rings = tops[key(path, r)];
+                Polyline3             line  = path.polyline;
+                if (!rings.empty()) {
+                    const Point3 &end = static_cast<const ExtrusionPathConformal *>(rings.back())->polyline.points.back();
+                    if (Point3 &start = line.points.front();
+                        (end.to_point() - start.to_point()).cast<double>().norm() <= scale_(.002) && std::abs(end.z() - start.z()) <= scale_(.003))
+                        start = end;
+                }
+                const size_t count = line.points.size();
+                rings.push_back(new ExtrusionPathConformal(std::move(line), path, std::vector<float>(count, path.height)));
+            });
+            for (auto &[id, rings] : tops) {
+                order_top_rings(rings, nullptr);
+                std::vector<ExtrusionPaths> lines;
+                for (const ExtrusionEntity *entity : rings) {
+                    const auto &ring   = static_cast<const ExtrusionPathConformal &>(*entity);
+                    Points3     points = ring.polyline.points;
+                    for (Point3 &p : points) {
+                        const Vec3d q = unscale(p);
+                        p = Point3(scaled<coord_t>(std::round(1000. * q.x()) * .001), scaled<coord_t>(std::round(1000. * q.y()) * .001),
+                                   scaled<coord_t>(std::round(1000. * q.z()) * .001));
+                    }
+                    if (!lines.empty() && !lines.back().empty()) {
+                        const Point3 &end = lines.back().back().polyline.points.back();
+                        if ((end - points.front()).cast<double>().norm() <= scale_(.003))
+                            points.front() = end;
+                    }
+                    if (lines.empty() || (!lines.back().empty() && lines.back().back().polyline.points.back() != points.front()))
+                        lines.emplace_back();
+                    ExtrusionPaths &line   = lines.back();
+                    bool            joined = false;
+                    for (size_t i = 1; i < points.size(); ++i) {
+                        if (points[i] == points[i - 1])
+                            continue;
+                        const float height = 0.5f * (ring.bead_height[i - 1] + ring.bead_height[i]);
+                        const float width  = ring.bead_width.empty() ? ring.width : 0.5f * (ring.bead_width[i - 1] + ring.bead_width[i]);
+                        if (joined && same(line.back(), width, height)) {
+                            line.back().polyline.points.push_back(points[i]);
+                            continue;
+                        }
+                        ExtrusionPath piece(Polyline3(Points3{ points[i - 1], points[i] }), ring);
+                        piece.continuous_top = true;
+                        piece.z_contoured    = false;
+                        piece.width      = width;
+                        piece.height     = height;
+                        piece.mm3_per_mm = ring.mm3_per_mm * bead_area(width, height) / bead_area(ring.width, ring.height);
+                        line.push_back(std::move(piece));
+                        joined = true;
+                    }
+                    delete entity;
+                }
+                lines.erase(std::remove_if(lines.begin(), lines.end(), [](const ExtrusionPaths &line) { return line.empty(); }), lines.end());
+                ExtrusionPaths whole;
+                for (ExtrusionPaths &line : lines) {
+                    for (ExtrusionPath &path : line)
+                        path.polyline.simplify(scale_(.001));
+                    append(whole, line);
+                }
+                if (whole.empty())
+                    continue;
+                auto head = NonplanarClearanceModel::for_object(object, whole.front().height);
+                head.nozzle.erase(std::remove_if(head.nozzle.begin(), head.nozzle.end(),
+                                                 [&](const auto &ring) { return ring.bottom <= head.contact_allowance_mm; }), head.nozzle.end());
+                if (!continuous_curved_top_clear(whole, head, false)) {
+                    std::reverse(whole.begin(), whole.end());
+                    for (ExtrusionPath &path : whole)
+                        path.reverse();
+                    if (!continuous_curved_top_clear(whole, head, false)) {
+                        BOOST_LOG_TRIVIAL(info) << "Continuous concentric curved top " << std::get<0>(id) << ": the head would touch the joined rings; keeping them apart";
+                        continue;
+                    }
+                    std::reverse(lines.begin(), lines.end());
+                    for (ExtrusionPaths &line : lines) {
+                        std::reverse(line.begin(), line.end());
+                        for (ExtrusionPath &path : line)
+                            path.reverse();
+                    }
+                }
+                drop_rings(region->fills, id, r);
+                auto *collection    = new ExtrusionEntityCollection;
+                collection->no_sort = true;
+                for (ExtrusionPaths &line : lines) {
+                    auto *road = new ExtrusionMultiPath(std::move(line));
+                    road->set_reverse();
+                    collection->entities.push_back(road);
+                }
+                region->fills.entities.push_back(collection);
+            }
+        }
 }
 }
