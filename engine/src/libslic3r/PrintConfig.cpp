@@ -784,7 +784,8 @@ bool nonplanar_top_monotonic(const PrintRegionConfig &config)
 
 bool nonplanar_top_concentric(NonplanarMode mode, const PrintRegionConfig &config)
 {
-    return morph_mode(mode) && config.nonplanar_top_order.value == NonplanarTopOrder::Concentric;
+    return (morph_mode(mode) || mode == NonplanarMode::ConformalLayers || mode == NonplanarMode::Slant) &&
+           config.nonplanar_top_order.value == NonplanarTopOrder::Concentric;
 }
 
 static const t_config_enum_values s_keys_map_NonplanarFallback = {
@@ -5515,7 +5516,7 @@ void PrintConfigDef::init_fff_params()
                       "next at its end, as the solid layers under it print, so the nozzle stays on the surface without a stop, "
                       "travel or lift between lines. "
                       "Continuous concentric follows the outline of each top in rings joined into one line, each ring running "
-                      "against the one before it; it works with Smooth morph and Stress-aligned, and is zig-zag on the other methods. "
+                      "against the one before it; on Curved tops and flat layers it is zig-zag. "
                       "Monotonic lays every line after its neighbour on one side, joined by "
                       "moves without extrusion. As top surface pattern is monotonic when the top surface pattern is Monotonic or "
                       "Monotonic line, and zig-zag otherwise; Smooth morph's, Conformal layers' and Slant's curved layers then "

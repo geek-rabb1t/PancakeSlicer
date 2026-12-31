@@ -107,6 +107,6 @@ void link_roads(ExtrusionEntitiesPtr &roads, const ExPolygons *area, double fill
 
 FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double band, BandOrderStats *stats = nullptr,
                             const std::vector<std::pair<Vec3d, Vec3d>> *precede = nullptr,
-                            const std::vector<ExPolygons> *domains = nullptr);
+                            const std::vector<ExPolygons> *domains = nullptr, bool top_rings = false);
 
 }

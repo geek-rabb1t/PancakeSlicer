@@ -10680,7 +10680,7 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
             const Vec2d origin   = this->point_to_gcode(Point(0, 0));
             m_conformal_gradient = [&slope_gradient, origin](const Vec2d &p) { return slope_gradient(p - origin); };
         }
-        const bool rings      = nonplanar_top_concentric(m_config.nonplanar_mode.value, m_config);
+        const bool rings      = morph_mode(m_config.nonplanar_mode.value) && nonplanar_top_concentric(m_config.nonplanar_mode.value, m_config);
         const bool top_ring   = rings && path.role() == erTopSolidInfill;
         const bool solid_ring = rings && path.role() == erSolidInfill && m_config.internal_solid_infill_pattern.value == ipConcentric;
         m_conformal_open_end  = (r + 1 == runs.size() && open_end) || m_conformal_scarf || top_ring;
@@ -10713,16 +10713,8 @@ std::string GCode::extrude_conformal_path(const ExtrusionPathConformal &path, co
             gcode += this->wipe_conformal_path();
         m_conformal_on_bead = true;
     }
-    if (smooth) {
-        constexpr double SmoothSpeed = 40.;
-        gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_Start) + "\n";
-        for (const Point3 &p : path.smooth_after) {
-            const Vec2d xy = this->point_to_gcode(p.to_point());
-            gcode += m_writer.travel_to_pose({ Vec3d(xy.x(), xy.y(), m_nominal_z + unscale<double>(p.z())), Vec3d::UnitZ() }, "smooth the ring tips", SmoothSpeed);
-        }
-        gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_End) + "\n";
-        this->set_last_pos(path.smooth_after.back().to_point());
-    }
+    if (smooth)
+        gcode += this->smooth_ring_tips(path);
     gcode += m_writer.end_inverse_time();
     if (rotary) {
         if (next == nullptr) {
@@ -11009,6 +11001,20 @@ std::string GCode::curved_level_marker(const Print &print, double z)
     return gcode;
 }
 
+std::string GCode::smooth_ring_tips(const ExtrusionPathConformal &path)
+{
+    std::string gcode;
+    constexpr double SmoothSpeed = 40.;
+    gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_Start) + "\n";
+    for (const Point3 &p : path.smooth_after) {
+        const Vec2d xy = this->point_to_gcode(p.to_point());
+        gcode += m_writer.travel_to_pose({ Vec3d(xy.x(), xy.y(), m_nominal_z + unscale<double>(p.z())), Vec3d::UnitZ() }, "smooth the ring tips", SmoothSpeed);
+    }
+    gcode += ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Wipe_End) + "\n";
+    this->set_last_pos(path.smooth_after.back().to_point());
+    return gcode;
+}
+
 std::string GCode::extrude_field_patch(const Nonplanar::ConformalPatch &patch)
 {
     using namespace Nonplanar;
@@ -11025,6 +11031,7 @@ std::string GCode::extrude_field_patch(const Nonplanar::ConformalPatch &patch)
     auto to_field = [&](const Point3 &p) { return Vec3d(unscale<double>(p.x()), unscale<double>(p.y()), unscale<double>(p.z()) + z_base); };
     m_wipe.reset_path();
     bool  entered = false;
+    bool  flowed  = false;
     Vec3d last    = Vec3d::Zero();
     const auto *rotary = dynamic_cast<const RotaryKinematics *>(&m_writer.tool_kinematics());
     const bool  settle = rotary != nullptr && rotary->layout() != RotaryLayout::HeadAB;
@@ -11103,6 +11110,7 @@ std::string GCode::extrude_field_patch(const Nonplanar::ConformalPatch &patch)
     const bool fixed_conformal = rotary == nullptr && patch.native && m_layer != nullptr &&
                                  (m_layer->object()->config().nonplanar_mode.value == NonplanarMode::ConformalLayers ||
                                   m_layer->object()->config().nonplanar_mode.value == NonplanarMode::Slant);
+    const bool rings = fixed_conformal && nonplanar_top_concentric(m_config.nonplanar_mode.value, m_config);
     auto field_travel = [&](const Vec3d &a, const Vec3d &b, const ToolPose &target, bool in_layer, bool upright, std::vector<ToolPose> &poses) -> bool {
         const Vec3d  qa = field.forward(a), qb = field.forward(b);
         const double ends  = std::max(qa.z(), qb.z());
@@ -11297,8 +11305,15 @@ std::string GCode::extrude_field_patch(const Nonplanar::ConformalPatch &patch)
                     next = printable(patch.shell_paths[kk].entities[ee]);
             const bool flows_on = (field.given() || fixed_conformal) && next != nullptr &&
                                   (next->polyline.points.front() - path->polyline.points.back()).cast<double>().norm() < scaled<double>(0.01);
-            m_conformal_open_end = flows_on || field.given();
+            m_conformal_ring      = rings && path->role() == erTopSolidInfill;
+            m_conformal_last_ring = m_conformal_ring && next == nullptr;
+            m_conformal_ramp      = m_conformal_ring && !flowed;
+            m_conformal_open_end  = flows_on || field.given() || m_conformal_ring;
             this->_extrude(gcode, *path, "orientation field");
+            flowed                = flows_on;
+            m_conformal_ring      = false;
+            m_conformal_last_ring = false;
+            m_conformal_ramp      = false;
             if (fixed_conformal)
                 m_wipe.reset_path();
             m_conformal_open_end = false;
@@ -11319,6 +11334,12 @@ std::string GCode::extrude_field_patch(const Nonplanar::ConformalPatch &patch)
                 glide = glide_inside || (same && (qb - qa).head<2>().norm() < glide_length && top_along(qa, qb) <= ends + 0.1);
             }
             glide = glide || flows_on;
+            if (rings && !path->smooth_after.empty()) {
+                gcode += this->retract();
+                gcode += this->smooth_ring_tips(*path);
+                last  = to_field(path->smooth_after.back());
+                glide = glide_inside = false;
+            }
             if (!glide && !fixed_conformal && (!field.given() || FILAMENT_CONFIG(wipe)))
                 gcode += this->wipe_conformal_path();
             gcode += m_writer.end_inverse_time();

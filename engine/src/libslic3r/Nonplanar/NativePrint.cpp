@@ -1104,12 +1104,17 @@ void build_native_patch(PrintObject &object, const std::shared_ptr<const LayerFi
     const bool conformal = object.config().nonplanar_mode.value == NonplanarMode::ConformalLayers ||
                            object.config().nonplanar_mode.value == NonplanarMode::Slant;
     const bool slant = object.config().nonplanar_mode.value == NonplanarMode::Slant;
+    const bool top_rings = conformal && kinematics->rotary_count() == 0 &&
+                           nonplanar_top_concentric(object.config().nonplanar_mode.value, object.printing_region(0).config());
     if (conformal) {
-        if (const PrintRegionConfig &rcfg = object.printing_region(0).config(); rcfg.nonplanar_top_order.value != NonplanarTopOrder::Follow)
+        if (const PrintRegionConfig &rcfg = object.printing_region(0).config(); top_rings) {
+            config.set_deserialize_strict("top_surface_pattern", "concentric");
+            config.set_deserialize_strict("top_surface_fill_order", "default");
+        } else if (rcfg.nonplanar_top_order.value != NonplanarTopOrder::Follow)
             config.set_deserialize_strict("top_surface_pattern", nonplanar_top_monotonic(rcfg) ? "monotonic" : "rectilinear");
         config.set_deserialize_strict("internal_solid_infill_pattern", "rectilinear");
         config.set_deserialize_strict("infill_wall_overlap", "-30%");
-        config.set_deserialize_strict("top_bottom_infill_wall_overlap", "-15%");
+        config.set_deserialize_strict("top_bottom_infill_wall_overlap", top_rings ? "0%" : "-15%");
         const double direction = object.printing_region(0).config().nonplanar_top_direction.value;
         config.set_deserialize_strict("top_layer_direction", direction >= 0. ? float_to_string_decimal_point(direction) : "-1");
         config.set_deserialize_strict("bottom_layer_direction", "-1");
@@ -1159,6 +1164,7 @@ void build_native_patch(PrintObject &object, const std::shared_ptr<const LayerFi
     const NativeSliceOverride registered(name, std::move(shifted), std::move(painted_enforcers), std::move(painted_blockers));
     Print                     print;
     const NestedFieldSlice    nested;
+    print.set_spread_top_widths(top_rings);
     process_nested(print, model, config, object);
     if (print.objects().empty())
         return;
@@ -1415,7 +1421,7 @@ void build_native_patch(PrintObject &object, const std::shared_ptr<const LayerFi
     const std::vector<std::pair<Vec3d, Vec3d>> precede = conformal ? conformal_precedence(*object.model_object()) :
                                                                      std::vector<std::pair<Vec3d, Vec3d>>();
     FieldOrder     order = conformal ? band_order_roads(roads, road_layers, conflicts > op.head.duct_graze_limit ? conformal_band_height(op.head, h) :
-                                                                                      std::numeric_limits<double>::infinity(), &band_stats, &precede, &internal) :
+                                                                                      std::numeric_limits<double>::infinity(), &band_stats, &precede, &internal, top_rings) :
                                        layer_order_field_roads(roads, op);
     if (conformal)
         BOOST_LOG_TRIVIAL(info) << "Conformal layers " << object.model_object()->name << ": band " << band_stats.band << " mm from z "

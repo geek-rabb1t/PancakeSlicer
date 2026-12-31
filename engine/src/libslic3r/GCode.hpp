@@ -893,6 +893,7 @@ protected:
     bool                                   m_conformal_ring{ false };
     bool                                   m_conformal_last_ring{ false };
     double                                 m_conformal_lead{ 0. };
+    std::string                            smooth_ring_tips(const ExtrusionPathConformal &path);
     bool                                   m_conformal_scored{ false };
     bool                                   m_conformal_next_hold{ false };
     bool                                   m_ordered_plan_layer{ false };
