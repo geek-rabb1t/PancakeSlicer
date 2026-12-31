@@ -1,4 +1,5 @@
 #include "ConformalLayers.hpp"
+#include "RingOrder.hpp"
 #include "libslic3r/Nonplanar/Research.hpp"
 #include "CurvedTopsSurface.hpp"
 
@@ -1253,7 +1254,7 @@ void link_roads(ExtrusionEntitiesPtr &roads, const ExPolygons *area, double fill
 }
 
 FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double band, BandOrderStats *stats,
-                            const std::vector<std::pair<Vec3d, Vec3d>> *precede, const std::vector<ExPolygons> *domains)
+                            const std::vector<std::pair<Vec3d, Vec3d>> *precede, const std::vector<ExPolygons> *domains, bool top_rings)
 {
     FieldOrder out;
     if (layers == 0)
@@ -1976,7 +1977,10 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
             for (ExtrusionEntity *e : group.entities)
                 static_cast<ExtrusionPathConformal *>(e)->simplify(SimplifyTolerance);
             const size_t layer = parts[g].layer;
-            link_roads(group.entities, domains != nullptr && layer < domains->size() ? &(*domains)[layer] : nullptr);
+            const ExPolygons *islands = domains != nullptr && layer < domains->size() ? &(*domains)[layer] : nullptr;
+            if (top_rings)
+                order_top_rings(group.entities, islands);
+            link_roads(group.entities, islands, 0., {}, !top_rings);
         }
     });
     if (stats) {

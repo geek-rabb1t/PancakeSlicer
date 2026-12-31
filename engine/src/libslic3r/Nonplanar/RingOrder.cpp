@@ -345,14 +345,58 @@ void prime_ring(ExtrusionPathConformal &path)
         path.bead_width.insert(path.bead_width.begin(), run.widths.rbegin(), run.widths.rend());
 }
 
-void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntitiesPtr &walls)
+bool join_scrap(ExtrusionPathConformal &path, const ExtrusionPathConformal &next)
 {
-    constexpr double Step = 0.25, Window = 2., Flat = 0.03, Corner = 0.2, Follow = 2., Stray = 0.1, MaxLink = 3., MinLength = 4., ShortRing = 10., LinkRise = 0.3;
+    constexpr double Scrap = 0.3;
+    if (std::min(unscale<double>(path.length()), unscale<double>(next.length())) > Scrap || path.role() != next.role() ||
+        path.polyline.points.back() != next.polyline.points.front())
+        return false;
+    const auto widths = [](const ExtrusionPathConformal &p) {
+        return p.bead_width.empty() ? std::vector<float>(p.polyline.points.size(), p.width) : p.bead_width;
+    };
+    if (!path.bead_width.empty() || !next.bead_width.empty()) {
+        path.bead_width                = widths(path);
+        const std::vector<float> added = widths(next);
+        path.bead_width.insert(path.bead_width.end(), added.begin() + 1, added.end());
+    }
+    path.polyline.points.insert(path.polyline.points.end(), next.polyline.points.begin() + 1, next.polyline.points.end());
+    path.bead_height.insert(path.bead_height.end(), next.bead_height.begin() + 1, next.bead_height.end());
+    return true;
+}
+
+void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntitiesPtr &walls, bool tilted_layers)
+{
+    constexpr double Step = 0.25, FineStep = 0.02, Window = 2., Flat = 0.03, Corner = 0.2, Follow = 2., CloseFollow = 2., Stray = 0.1, MaxLink = 3., MinLength = 4., ShortRing = 10., LinkRise = 0.3, SeamCut = 0.5, TiltedSeamCut = 0.325, LinkLead = 0.05, MinLinkFlow = 0.3;
+    const double seam_cut = tilted_layers ? TiltedSeamCut : SeamCut;
     const auto road = [](const ExtrusionEntity *e) { return static_cast<const ExtrusionPathConformal *>(e); };
     ExtrusionPathConformal *tail      = nullptr;
     bool                    backwards = false;
     Vec2d                   seam      = Vec2d::Zero();
     std::vector<Points3>    tips(rings.size());
+    const auto link_tail = [&](const Point3 &to, double width, double opening) {
+        const Vec3d  from = unscale(tail->polyline.points.back()), d = unscale(to) - from;
+        const double l    = d.head<2>().norm();
+        if (l > MaxLink * width || std::abs(d.z()) > LinkRise)
+            return false;
+        const auto add = [&](const Point3 &p, float bead) {
+            tail->polyline.points.push_back(p);
+            tail->bead_height.push_back(tail->bead_height.back());
+            if (!tail->bead_width.empty())
+                tail->bead_width.push_back(bead);
+        };
+        if (!tilted_layers || l < 4. * LinkLead) {
+            add(to, tail->bead_width.empty() ? 0.f : tail->bead_width.back());
+            return true;
+        }
+        if (tail->bead_width.empty())
+            tail->bead_width.assign(tail->polyline.points.size(), tail->width);
+        const double round = (1. - 0.25 * PI) * tail->bead_height.back();
+        const float  thin  = float(round + std::clamp(opening / l, MinLinkFlow, 1.) * (tail->width - round));
+        const Vec3d  lead  = from + d * (LinkLead / l);
+        add(Point3(coord_t(scale_(lead.x())), coord_t(scale_(lead.y())), coord_t(scale_(lead.z()))), thin);
+        add(to, thin);
+        return true;
+    };
     for (ExtrusionEntitiesPtr &ring : rings) {
         Points3            &ring_tips = tips[size_t(&ring - rings.data())];
         std::vector<Vec3d>  pts;
@@ -376,6 +420,8 @@ void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntiti
         if (!plain || length < MinLength || gap > MaxLink * width) {
             if (plain && gap <= MaxLink * width)
                 relieve_tips(ring, ring_tips);
+            if (tilted_layers && plain && tail != nullptr)
+                link_tail(road(ring.front())->polyline.points.front(), width, width);
             tail = nullptr;
             continue;
         }
@@ -388,19 +434,25 @@ void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntiti
             const double l = at[i] - at[i - 1];
             return l > 0. ? Vec3d(pts[i - 1] + (s - at[i - 1]) / l * (pts[i] - pts[i - 1])) : pts[i];
         };
+        const double reach = tilted_layers ? CloseFollow * width : Follow;
         const auto find = [&](bool follow) {
-            double best = -1., score = -Inf;
-            for (double s = 0.; s < whole; s += Step) {
+            double     best = -1., score = -Inf;
+            const auto weigh = [&](double s) {
                 const Vec3d  p = where(s), a = where(s - Window), b = where(s + Window);
                 const double stray = follow ? (p.head<2>() - seam).norm() : 0.;
-                if (stray > Follow)
-                    continue;
+                if (stray > reach)
+                    return;
                 const Vec2d  u = (p - a).head<2>(), v = (b - p).head<2>();
                 const double turn = std::abs(std::atan2(cross2(u, v), u.dot(v)));
-                const double sc   = (turn > Corner ? turn + (std::abs(b.z() - a.z()) < 2. * Window * Flat ? PI : 0.) : 0.) - Stray * stray;
+                const double sc   = (turn > Corner ? turn + (!tilted_layers && std::abs(b.z() - a.z()) < 2. * Window * Flat ? PI : 0.) : 0.) - Stray * stray;
                 if (sc > score)
                     score = sc, best = s;
-            }
+            };
+            for (double s = 0.; s < whole; s += Step)
+                weigh(s);
+            if (tilted_layers && best >= 0.)
+                for (double s = best - Step, to = best + Step; s <= to; s += FineStep)
+                    weigh(s);
             return best;
         };
         double cut = tail != nullptr ? find(true) : -1.;
@@ -411,7 +463,7 @@ void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntiti
         }
         seam = where(cut).head<2>();
 
-        const double         lo = cut + 0.5 * width, hi = cut + whole - 0.5 * width;
+        const double         lo = cut + seam_cut * width, hi = cut + whole - seam_cut * width;
         ExtrusionEntitiesPtr pieces;
         for (int turn = 0; turn < 2; ++turn)
             for (size_t k = 0; k < ring.size(); ++k) {
@@ -428,7 +480,10 @@ void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntiti
                             last.bead_width.push_back(last.bead_width.back());
                     }
                 }
-                pieces.push_back(piece);
+                if (tilted_layers && !pieces.empty() && join_scrap(*static_cast<ExtrusionPathConformal *>(pieces.back()), *piece))
+                    delete piece;
+                else
+                    pieces.push_back(piece);
             }
         if (pieces.empty()) {
             tail = nullptr;
@@ -446,17 +501,8 @@ void weave_rings(std::vector<ExtrusionEntitiesPtr> &rings, const ExtrusionEntiti
         if (tail == nullptr)
             press_ring_to_walls(ring, walls);
         relieve_tips(ring, ring_tips);
-        if (tail != nullptr) {
-            const Point3 to = road(ring.front())->polyline.points.front();
-            const Vec3d  d  = unscale(to) - unscale(tail->polyline.points.back());
-            if (d.head<2>().norm() <= MaxLink * width && std::abs(d.z()) <= LinkRise) {
-                tail->polyline.points.push_back(to);
-                tail->bead_height.push_back(tail->bead_height.back());
-                if (!tail->bead_width.empty())
-                    tail->bead_width.push_back(tail->bead_width.back());
-                joined = true;
-            }
-        }
+        if (tail != nullptr)
+            joined = link_tail(road(ring.front())->polyline.points.front(), width, 2. * seam_cut * width);
         if (!joined)
             prime_ring(*static_cast<ExtrusionPathConformal *>(ring.front()));
         tail      = static_cast<ExtrusionPathConformal *>(ring.back());
@@ -499,9 +545,9 @@ PathRun path_run(const ExtrusionPathConformal &path, double length, bool from_ba
     return out;
 }
 
-bool order_rings_uphill(ExtrusionEntitiesPtr &entities, const Point &from, const ExtrusionEntitiesPtr *weave_beside)
+bool order_rings_uphill(ExtrusionEntitiesPtr &entities, const Point &from, const ExtrusionEntitiesPtr *weave_beside, bool tilted_layers)
 {
-    constexpr double Step = 0.5, Reach = 0.6, Rise = 0.03, MinDrop = 0.1, MaxGap = 1., Beside = 0.45, MinShared = 5., MeanRise = 0.005, EdgeFirst = 0.3;
+    constexpr double Step = 0.5, Reach = 0.6, Rise = 0.03, MinDrop = 0.1, MaxGap = 1., Beside = 0.45, MinShared = 5., MeanRise = 0.005, EdgeFirst = 0.3, NetRise = 0.6;
     struct Ring
     {
         ExtrusionEntitiesPtr pieces;
@@ -543,7 +589,7 @@ bool order_rings_uphill(ExtrusionEntitiesPtr &entities, const Point &from, const
                 }
             }
         }
-    std::map<std::pair<int, int>, double> rise, shared;
+    std::map<std::pair<int, int>, double> rise, shared, steps;
     for (const auto &[at, samples] : grid)
         for (int dx = -1; dx <= 1; ++dx)
             for (int dy = -1; dy <= 1; ++dy) {
@@ -553,8 +599,10 @@ bool order_rings_uphill(ExtrusionEntitiesPtr &entities, const Point &from, const
                 for (const auto &[p, r] : samples)
                     for (const auto &[q, s] : it->second) {
                         const double d = r < s ? (p - q).head<2>().norm() : Inf;
-                        if (d < Reach && std::abs(q.z() - p.z()) > Rise)
+                        if (d < Reach && std::abs(q.z() - p.z()) > Rise) {
                             rise[{ r, s }] += q.z() - p.z();
+                            steps[{ r, s }] += std::abs(q.z() - p.z());
+                        }
                         if (d < Beside)
                             shared[{ r, s }] += Step;
                     }
@@ -567,6 +615,8 @@ bool order_rings_uphill(ExtrusionEntitiesPtr &entities, const Point &from, const
     for (const auto &[pair, sum] : rise) {
         const auto along = shared.find(pair);
         if (std::abs(sum) < std::max(MinDrop, along == shared.end() ? 0. : MeanRise * along->second / Step))
+            continue;
+        if (tilted_layers && std::abs(sum) < NetRise * steps[pair])
             continue;
         const int lo = sum > 0. ? pair.first : pair.second, hi = sum > 0. ? pair.second : pair.first;
         above[lo].emplace_back(hi, std::abs(sum));
@@ -668,11 +718,49 @@ bool order_rings_uphill(ExtrusionEntitiesPtr &entities, const Point &from, const
         }
     }
     if (weave_beside != nullptr)
-        weave_rings(order, *weave_beside);
+        weave_rings(order, *weave_beside, tilted_layers);
     entities.clear();
     for (const ExtrusionEntitiesPtr &pieces : order)
         entities.insert(entities.end(), pieces.begin(), pieces.end());
     return true;
+}
+
+void order_top_rings(ExtrusionEntitiesPtr &entities, const ExPolygons *islands)
+{
+    const size_t                      count = islands != nullptr ? islands->size() : 0;
+    std::vector<ExtrusionEntitiesPtr> tops(count + 1);
+    std::vector<size_t>               at(count + 1, 0);
+    ExtrusionEntitiesPtr              rest;
+    for (ExtrusionEntity *e : entities) {
+        if (e->role() != erTopSolidInfill) {
+            rest.push_back(e);
+            continue;
+        }
+        const Points3 &pts = static_cast<const ExtrusionPathConformal *>(e)->polyline.points;
+        const Point    p   = pts[pts.size() / 2].to_point();
+        size_t         i   = 0;
+        while (i < count && !(*islands)[i].contains(p))
+            ++i;
+        static_cast<ExtrusionPathConformal *>(e)->tool_axis.clear();
+        tops[i].push_back(e);
+        at[i] = rest.size();
+    }
+    std::vector<size_t> order;
+    for (size_t i = 0; i < tops.size(); ++i)
+        if (!tops[i].empty())
+            order.push_back(i);
+    std::stable_sort(order.begin(), order.end(), [&at](size_t a, size_t b) { return at[a] < at[b]; });
+    const ExtrusionEntitiesPtr no_walls;
+    ExtrusionEntitiesPtr       out;
+    size_t                     done = 0;
+    for (const size_t i : order) {
+        out.insert(out.end(), rest.begin() + std::ptrdiff_t(done), rest.begin() + std::ptrdiff_t(at[i]));
+        done = at[i];
+        order_rings_uphill(tops[i], out.empty() ? tops[i].front()->first_point() : out.back()->last_point(), &no_walls, true);
+        out.insert(out.end(), tops[i].begin(), tops[i].end());
+    }
+    out.insert(out.end(), rest.begin() + std::ptrdiff_t(done), rest.end());
+    entities = std::move(out);
 }
 
 }
