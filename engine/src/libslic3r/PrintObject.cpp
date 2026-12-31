@@ -3503,6 +3503,7 @@ PrintObject::project_nonplanar_surfaces()
     for (const auto &shell : shells) boundary_layers.push_back(shell.get());
     if (m_config.nonplanar_continuous_top.value)
         Nonplanar::make_continuous_curved_tops(*this, boundary_layers);
+    Nonplanar::join_curved_top_rings(*this, boundary_layers);
     Nonplanar::finish_curved_top_boundaries(*this, boundary_layers);
     const ExPolygons patch_footprint = union_ex(patch_polygons);
     struct ThinShell { double bottom, top; Polygons area; };

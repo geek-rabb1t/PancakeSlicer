@@ -1112,9 +1112,11 @@ std::vector<SurfaceFill> group_fills(const Layer &layer, LockRegionParam &lock_p
 
                 if (surface.is_nonplanar()) {
                     if (surface.surface_type == stTopNonplanar)
-                        params.pattern = nonplanar_top_monotonic(region_config) ? ipMonotonic : ipRectilinear;
+                        params.pattern = nonplanar_top_concentric(object_config.nonplanar_mode.value, region_config) ? ipConcentric :
+	                                     nonplanar_top_monotonic(region_config) ? ipMonotonic : ipRectilinear;
                     else
-                        params.pattern = level_shell_angle(layerm, surface.source_surface_id) ? ipRectilinear : ipConcentric;
+                        params.pattern = level_shell_angle(layerm, surface.source_surface_id) ||
+	                                     nonplanar_top_concentric(object_config.nonplanar_mode.value, region_config) ? ipRectilinear : ipConcentric;
                     params.density = 100.f;
                 } else if (surface.is_solid()) {
                     if (surface.is_external() && !is_bridge) {
