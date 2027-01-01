@@ -1201,14 +1201,25 @@ size_t layer_order_head_conflicts(const std::vector<FieldRoad> &roads, size_t la
     return std::accumulate(conflicts.begin(), conflicts.end(), size_t(0));
 }
 
+TopRoads top_roads(const PrintRegionConfig &config)
+{
+    if (config.nonplanar_top_order.value != NonplanarTopOrder::Follow)
+        return {};
+    const InfillPattern pattern  = config.top_surface_pattern.value;
+    const bool          separate = pattern == ipConcentric || pattern == ipMonotonicLine;
+    return { separate || pattern == ipMonotonic, separate, pattern == ipMonotonic || pattern == ipMonotonicLine };
+}
+
 void link_roads(ExtrusionEntitiesPtr &roads, const ExPolygons *area, double fill_reach,
-                const std::function<double(const Vec2d &)> &surface, bool join_tops)
+                const std::function<double(const Vec2d &)> &surface, bool join_tops, bool separate_tops)
 {
     constexpr double LinkMax = 1.5, LinkWalls = 3.5, LinkRise = 0.3, LinkStep = 0.6, LinkBow = 0.05;
     for (size_t i = 1; i < roads.size(); ++i) {
         auto *prev = static_cast<ExtrusionPathConformal *>(roads[i - 1]);
         auto *next = static_cast<ExtrusionPathConformal *>(roads[i]);
         if (!join_tops && (prev->role() == erTopSolidInfill || next->role() == erTopSolidInfill))
+            continue;
+        if (separate_tops && prev->role() == erTopSolidInfill && next->role() == erTopSolidInfill)
             continue;
         const Point3 &a = prev->polyline.points.back(), &b = next->polyline.points.front();
         const Vec3d   d = unscale(b) - unscale(a);
@@ -1254,7 +1265,7 @@ void link_roads(ExtrusionEntitiesPtr &roads, const ExPolygons *area, double fill
 }
 
 FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double band, BandOrderStats *stats,
-                            const std::vector<std::pair<Vec3d, Vec3d>> *precede, const std::vector<ExPolygons> *domains, bool top_rings)
+                            const std::vector<std::pair<Vec3d, Vec3d>> *precede, const std::vector<ExPolygons> *domains, bool top_rings, TopRoads tops)
 {
     FieldOrder out;
     if (layers == 0)
@@ -1596,7 +1607,7 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
             parts[g].islands = std::move(islands);
         }
     });
-    auto optimize_step = [](std::vector<std::vector<ExtrusionEntity *>> &chains, const Vec2d &start_pos, bool has_start, bool reversible,
+    auto optimize_step = [&tops](std::vector<std::vector<ExtrusionEntity *>> &chains, const Vec2d &start_pos, bool has_start, bool reversible,
                             const Vec2d &end_pos, bool has_end, double exit_free, double exit_penalty) {
         const size_t n = chains.size();
         if (n == 0)
@@ -1630,8 +1641,8 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
         std::vector<Item> items;
         items.reserve(n);
         for (auto &ch : chains) {
-            bool can_rev = reversible && std::all_of(ch.begin(), ch.end(), [](const ExtrusionEntity *e) {
-                return !is_perimeter(e->role()) && e->can_reverse();
+            bool can_rev = reversible && std::all_of(ch.begin(), ch.end(), [&tops](const ExtrusionEntity *e) {
+                return !is_perimeter(e->role()) && e->can_reverse() && !(tops.one_way && e->role() == erTopSolidInfill);
             });
             const Vec2d in_xy  = entry_xy(ch);
             const Vec2d out_xy = exit_xy(ch);
@@ -1954,9 +1965,15 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
                 std::vector<std::pair<double, std::vector<ExtrusionEntity *>>> left;
                 left.reserve(isl.sets[part].size());
                 const double touch_d2 = sqr(scale_(0.02));
+                std::pair<double, std::vector<ExtrusionEntity *>> ordered_tops{ std::numeric_limits<double>::infinity(), {} };
                 for (size_t i = 0; i < isl.sets[part].size(); ++i) {
                     ExtrusionEntity *cur_e = isl.sets[part][i];
                     const double     cur_z = isl.zs[part][i];
+                    if (tops.keep_order && cur_e->role() == erTopSolidInfill) {
+                        ordered_tops.first = std::min(ordered_tops.first, cur_z);
+                        ordered_tops.second.push_back(cur_e);
+                        continue;
+                    }
                     if (!left.empty()) {
                         ExtrusionEntity *prev_e = left.back().second.back();
                         const Point3 &pb = static_cast<const ExtrusionPathConformal *>(prev_e)->polyline.points.back();
@@ -1971,6 +1988,8 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
                     }
                     left.emplace_back(cur_z, std::vector<ExtrusionEntity *>{ cur_e });
                 }
+                if (!ordered_tops.second.empty())
+                    left.push_back(std::move(ordered_tops));
                 Vec2d anchor = Vec2d::Zero();
                 double ef = std::numeric_limits<double>::max(), ep = 0.;
                 const bool has_end = next_anchor(ci + 1, anchor, ef, ep);
@@ -2001,7 +2020,7 @@ FieldOrder band_order_roads(std::vector<FieldRoad> &roads, size_t layers, double
             const ExPolygons *islands = domains != nullptr && layer < domains->size() ? &(*domains)[layer] : nullptr;
             if (top_rings)
                 order_top_rings(group.entities, islands);
-            link_roads(group.entities, islands, 0., {}, !top_rings);
+            link_roads(group.entities, islands, 0., {}, !top_rings, tops.separate);
         }
     });
     if (stats) {

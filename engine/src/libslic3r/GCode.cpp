@@ -34,6 +34,7 @@
 #include "Nonplanar/SpiralTop.hpp"
 #include "Nonplanar/PatchTools.hpp"
 #include "Nonplanar/Validate.hpp"
+#include "Nonplanar/ConformalLayers.hpp"
 #include "Nonplanar/ShellSeams.hpp"
 #include "JoinWalls.hpp"
 #include "GCode/ThumbnailData.hpp"
@@ -10317,9 +10318,11 @@ std::string GCode::extrude_conformal_patches(const Print &print, const std::vect
                             Nonplanar::order_pass_roads(order, b, e, reordered);
                     }
                 std::vector<ExtrusionPathConformal> oriented;
+                const Nonplanar::TopRoads tops      = Nonplanar::top_roads(region.config());
+                const bool                keep_tops = rings_ordered || (tops.keep_order && !tops.separate);
                 Nonplanar::orient_free_roads(order, oriented, 0.1, patch.kind == Nonplanar::PatchKind::Volume && conformal.morph_strips,
-                                             [rings_ordered, solids_ordered](const ExtrusionPathConformal &path) {
-                                                 return (rings_ordered && path.role() == erTopSolidInfill) ||
+                                             [keep_tops, solids_ordered](const ExtrusionPathConformal &path) {
+                                                 return (keep_tops && path.role() == erTopSolidInfill) ||
                                                         (solids_ordered && path.role() == erSolidInfill);
                                              });
                 std::deque<ExtrusionPathConformal> fuzzed;

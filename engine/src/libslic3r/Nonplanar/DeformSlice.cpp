@@ -298,8 +298,14 @@ struct Flattener
     SeamPosition      seam;
     const Layer      *layer;
     double            seam_gap;
+    bool              keep_tops;
     Point             last;
     std::vector<ExtrusionPath> out;
+
+    bool can_turn(const ExtrusionEntity &entity) const
+    {
+        return entity.can_reverse() && !(keep_tops && entity.role() == erTopSolidInfill);
+    }
 
     void add_path(const ExtrusionPath &p)
     {
@@ -334,13 +340,13 @@ struct Flattener
             for (const ExtrusionPath &p : paths)
                 add_path(p);
         } else if (auto *multi = dynamic_cast<ExtrusionMultiPath *>(ee)) {
-            if (multi->can_reverse() && !multi->paths.empty() &&
+            if (can_turn(*multi) && !multi->paths.empty() &&
                 (multi->last_point() - last).cast<double>().squaredNorm() < (multi->first_point() - last).cast<double>().squaredNorm())
                 multi->reverse();
             for (const ExtrusionPath &p : multi->paths)
                 add_path(p);
         } else if (auto *path = dynamic_cast<ExtrusionPath *>(ee)) {
-            if (path->can_reverse() &&
+            if (can_turn(*path) &&
                 (path->last_point() - last).cast<double>().squaredNorm() < (path->first_point() - last).cast<double>().squaredNorm())
                 path->reverse();
             add_path(*path);
@@ -365,7 +371,7 @@ void overlap_cut(ExtrusionPathConformal &a, ExtrusionPathConformal &b)
         b.bead_width.insert(b.bead_width.begin(), tail.widths.rbegin(), tail.widths.rend());
 }
 
-void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = true, const ExPolygons *islands = nullptr,
+void link_pieces(ExtrusionEntityCollection &shell, Point &last, TopRoads tops, bool connect = true, const ExPolygons *islands = nullptr,
                  bool top_rings = false, bool solid_rings = false)
 {
     auto is_wall = [](const ExtrusionEntity *e) {
@@ -410,9 +416,9 @@ void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = t
     ExtrusionEntitiesPtr out;
     out.reserve(shell.entities.size());
     for (ExtrusionEntitiesPtr &group : groups) {
-        ExtrusionEntitiesPtr walls, rest, tops;
+        ExtrusionEntitiesPtr walls, rest, rings, ordered_tops;
         for (ExtrusionEntity *e : group)
-            (is_wall(e) ? walls : top_rings && e->role() == erTopSolidInfill ? tops : rest).push_back(e);
+            (is_wall(e) ? walls : e->role() != erTopSolidInfill ? rest : top_rings ? rings : tops.keep_order ? ordered_tops : rest).push_back(e);
         if (!walls.empty())
             last = walls.back()->last_point();
         ExtrusionEntitiesPtr solids;
@@ -427,13 +433,15 @@ void link_pieces(ExtrusionEntityCollection &shell, Point &last, bool connect = t
         if (!rest.empty())
             chain_and_reorder_extrusion_entities(rest, last);
         rest.insert(rest.end(), solids.begin(), solids.end());
+        rest.insert(rest.end(), ordered_tops.begin(), ordered_tops.end());
         if (top_rings)
-            order_rings_uphill(tops, rest.empty() ? last : rest.back()->last_point(), &walls);
-        for (ExtrusionEntitiesPtr *part : { &walls, &rest, &tops })
+            order_rings_uphill(rings, rest.empty() ? last : rest.back()->last_point(), &walls);
+        for (ExtrusionEntitiesPtr *part : { &walls, &rest, &rings })
             for (ExtrusionEntity *e : *part) {
                 auto *cur  = static_cast<ExtrusionPathConformal *>(e);
                 auto *prev = out.empty() ? nullptr : static_cast<ExtrusionPathConformal *>(out.back());
-                if (connect && prev != nullptr && part == &rest && !is_wall(prev) && prev->role() == cur->role() && prev->width == cur->width &&
+                if (connect && prev != nullptr && part == &rest && !is_wall(prev) && prev->role() == cur->role() &&
+                    !(tops.separate && cur->role() == erTopSolidInfill) && prev->width == cur->width &&
                     prev->mm3_per_mm == cur->mm3_per_mm && prev->bead_width.empty() && cur->bead_width.empty() &&
                     (prev->last_point() - cur->first_point()).cast<double>().norm() <= scale_(1.5 * cur->width)) {
                     prev->polyline.points.insert(prev->polyline.points.end(), cur->polyline.points.begin(), cur->polyline.points.end());
@@ -1206,6 +1214,7 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
             return fail("layer " + std::to_string(i) + " below the curved layers is off the host's layers");
     std::vector<std::vector<ExtrusionPathConformal *>> curved(sliced.layers().size());
     std::vector<int>                                   planar_host(sliced.layers().size(), -1);
+    const TopRoads                                     tops = top_roads(object.printing_region(0).config());
     const double                                       step = morph ? 0.25 : 0.5;
     std::unique_ptr<sla::IndexedMesh> wall_mesh = host_walls ? std::make_unique<sla::IndexedMesh>(mesh_of()) : nullptr;
     std::unique_ptr<sla::IndexedMesh> top_mesh  = print.spread_top_widths() ? std::make_unique<sla::IndexedMesh>(mesh_of()) : nullptr;
@@ -1250,7 +1259,7 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
                     planar_host[i] = int(i);
                 continue;
             }
-            Flattener flat{ object.config().seam_position.value, layer, seam_gap, Point(0, 0), {} };
+            Flattener flat{ object.config().seam_position.value, layer, seam_gap, tops.keep_order, Point(0, 0), {} };
             for (const LayerRegion *layerm : layer->regions()) {
                 ExtrusionEntityCollection perimeters = layerm->perimeters, fills = layerm->fills;
                 flat.add(&perimeters);
@@ -1381,16 +1390,16 @@ bool compute_deform_slice(const PrintObject &object, DeformSlice &out, std::stri
         for (size_t si = 0; si < patch.shell_paths.size(); ++si) {
             ExtrusionEntityCollection &shell = patch.shell_paths[si];
             if (!morph) {
-                link_pieces(shell, last);
+                link_pieces(shell, last, tops);
                 continue;
             }
             const Layer *layer = sliced.layers()[shell_layer[key][si]];
             ExPolygons   area  = layer->lslices;
             translate(area, sliced.center_offset());
-            link_pieces(shell, last, false, &area, top_rings, solid_rings);
+            link_pieces(shell, last, tops, false, &area, top_rings, solid_rings);
             link_roads(shell.entities, &area, field->whole_levels() ? 0. : fill_anchor, [&, &patch = patch](const Vec2d &xy) {
                 return std::clamp(field->z_at(xy, layer->print_z) + raft, patch.z_min, patch.z_max);
-            }, !top_rings);
+            }, !top_rings, tops.separate);
         }
         patch.kind         = PatchKind::Volume;
         patch.band         = b;

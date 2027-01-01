@@ -5518,9 +5518,9 @@ void PrintConfigDef::init_fff_params()
                       "Continuous concentric follows the outline of each top in rings joined into one line, each ring running "
                       "against the one before it; on Manual and flat layers it is zig-zag. "
                       "Monotonic lays every line after its neighbour on one side, joined by "
-                      "moves without extrusion. As top surface pattern is monotonic when the top surface pattern is Monotonic or "
-                      "Monotonic line, and zig-zag otherwise; Smooth morph's, Conformal layers' and Slant's curved layers then "
-                      "use the top surface pattern itself. On Conformal layers, Monotonic line's separate lines step against "
+                      "moves without extrusion. As top surface pattern draws the lines in the top surface pattern itself; on "
+                      "Manual it is monotonic when that pattern is Monotonic or Monotonic line, and zig-zag otherwise. On "
+                      "Conformal layers, Monotonic line's separate lines step against "
                       "each other on sloped layers and the export can step down to flat layers (chevron and pyramid samples)."
                       " Default: Continuous zig-zag. Unit: unitless choice. Auto uses the same order.");
     def->enum_keys_map = &ConfigOptionEnum<NonplanarTopOrder>::get_enum_values();

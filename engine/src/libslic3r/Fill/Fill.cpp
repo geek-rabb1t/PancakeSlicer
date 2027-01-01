@@ -920,6 +920,16 @@ static std::optional<double> auto_top_angle(const LayerRegion &layerm, int surfa
     return std::nullopt;
 }
 
+static bool curved_top_follows_pattern(const PrintRegionConfig &config)
+{
+    return config.nonplanar_top_order.value == NonplanarTopOrder::Follow;
+}
+
+static bool straight_line_pattern(InfillPattern pattern)
+{
+    return pattern == ipMonotonic || pattern == ipMonotonicLine || pattern == ipRectilinear || pattern == ipAlignedRectilinear;
+}
+
 static std::optional<double> level_shell_angle(const LayerRegion &layerm, int surface_id)
 {
     for (const NonplanarSurface &surface : layerm.nonplanar_surfaces()) {
@@ -1113,10 +1123,12 @@ std::vector<SurfaceFill> group_fills(const Layer &layer, LockRegionParam &lock_p
                 if (surface.is_nonplanar()) {
                     if (surface.surface_type == stTopNonplanar)
                         params.pattern = nonplanar_top_concentric(object_config.nonplanar_mode.value, region_config) ? ipConcentric :
-	                                     nonplanar_top_monotonic(region_config) ? ipMonotonic : ipRectilinear;
+                                         curved_top_follows_pattern(region_config) ? region_config.top_surface_pattern.value :
+                                         nonplanar_top_monotonic(region_config) ? ipMonotonic : ipRectilinear;
                     else
                         params.pattern = level_shell_angle(layerm, surface.source_surface_id) ||
-	                                     nonplanar_top_concentric(object_config.nonplanar_mode.value, region_config) ? ipRectilinear : ipConcentric;
+                                         nonplanar_top_concentric(object_config.nonplanar_mode.value, region_config) ||
+                                         (curved_top_follows_pattern(region_config) && !straight_line_pattern(region_config.top_surface_pattern.value)) ? ipRectilinear : ipConcentric;
                     params.density = 100.f;
                 } else if (surface.is_solid()) {
                     if (surface.is_external() && !is_bridge) {
