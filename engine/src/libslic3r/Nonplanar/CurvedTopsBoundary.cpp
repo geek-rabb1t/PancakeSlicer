@@ -465,6 +465,39 @@ ExPolygons smooth_curved_top_footprint(const ExPolygons &area, double max_inset_
     return out;
 }
 
+static Polylines along_source(Polylines pieces, const Polyline &source)
+{
+    const auto position = [&source](const Point &p) {
+        double best = std::numeric_limits<double>::infinity(), at = 0.;
+        for (size_t i = 1; i < source.points.size(); ++i) {
+            const Vec2d  a = source.points[i - 1].cast<double>(), d = source.points[i].cast<double>() - a;
+            const double l2 = d.squaredNorm();
+            const double t  = l2 > 0. ? std::clamp((p.cast<double>() - a).dot(d) / l2, 0., 1.) : 0.;
+            if (const double off = (a + t * d - p.cast<double>()).squaredNorm(); off < best)
+                best = off, at = double(i - 1) + t;
+        }
+        return at;
+    };
+    std::vector<std::pair<double, Polyline>> placed;
+    placed.reserve(pieces.size());
+    for (Polyline &piece : pieces) {
+        if (piece.points.size() < 2)
+            continue;
+        double first = position(piece.points.front());
+        if (const double last = position(piece.points.back()); last < first) {
+            piece.reverse();
+            first = last;
+        }
+        placed.emplace_back(first, std::move(piece));
+    }
+    std::stable_sort(placed.begin(), placed.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    Polylines out;
+    out.reserve(placed.size());
+    for (auto &[at, piece] : placed)
+        out.push_back(std::move(piece));
+    return out;
+}
+
 void finish_curved_top_boundaries(const PrintObject &object, const std::vector<Layer *> &shells)
 {
     if (const auto *hints = object.nonplanar_repair(); hints != nullptr &&
@@ -530,9 +563,15 @@ void finish_curved_top_boundaries(const PrintObject &object, const std::vector<L
         LayerRegion *region = temporary.add_region(&cap.home->region());
         region->append_nonplanar_surface(*surface);
         auto fills = std::make_unique<ExtrusionEntityCollection>();
+        const PrintRegionConfig &config  = cap.home->region().config();
+        const bool               ordered = config.nonplanar_top_order.value == NonplanarTopOrder::Follow && nonplanar_top_monotonic(config);
         for (const auto &source : cap.paths)
-            for (const auto &piece : inside)
-                for (const auto &xy_line : intersection_pl(Polylines{source.polyline.to_polyline()}, piece)) {
+            for (const auto &piece : inside) {
+                const Polyline whole = source.polyline.to_polyline();
+                Polylines      cut   = intersection_pl(Polylines{whole}, piece);
+                if (ordered)
+                    cut = along_source(std::move(cut), whole);
+                for (const auto &xy_line : cut) {
                     Polyline3 line(xy_line);
                     if (line.points.size() < 2) continue;
                     const bool closed = line.points.front() == line.points.back();
@@ -550,6 +589,7 @@ void finish_curved_top_boundaries(const PrintObject &object, const std::vector<L
                     }
                     fills->entities.push_back(new ExtrusionPath(std::move(line), source));
                 }
+            }
         for (int ring = 1; ring <= transition_rings; ++ring)
             for (const Polygon &polygon : to_polygons(offset_ex(area, -scale_(inset + ring * flow.spacing())))) {
                 ExtrusionPath p(erTopSolidInfill, flow.mm3_per_mm(), flow.width(), flow.height());

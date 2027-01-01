@@ -34,6 +34,7 @@
 #include "Nonplanar/SpiralTop.hpp"
 #include "Nonplanar/PatchTools.hpp"
 #include "Nonplanar/Validate.hpp"
+#include "Nonplanar/ConformalLayers.hpp"
 #include "Nonplanar/ShellSeams.hpp"
 #include "JoinWalls.hpp"
 #include "GCode/ThumbnailData.hpp"
@@ -10303,7 +10304,9 @@ std::string GCode::extrude_conformal_patches(const Print &print, const std::vect
                             Nonplanar::order_pass_roads(order, b, pass_end[k], reordered);
                     }
                 std::vector<ExtrusionPathConformal> oriented;
-                Nonplanar::orient_free_roads(order, oriented, 0.1, patch.kind == Nonplanar::PatchKind::Volume && conformal.morph_strips);
+                const Nonplanar::TopRoads           tops = Nonplanar::top_roads(region.config());
+                Nonplanar::orient_free_roads(order, oriented, 0.1, patch.kind == Nonplanar::PatchKind::Volume && conformal.morph_strips,
+                                             tops.keep_order && !tops.separate);
                 std::deque<ExtrusionPathConformal> fuzzed;
                 if (patch.kind == Nonplanar::PatchKind::Overhang || patch.kind == Nonplanar::PatchKind::Volume) {
                     const FuzzySkinConfig fuzzy = Feature::FuzzySkin::fuzzy_skin_config(region.config(), int(layer->id()));
